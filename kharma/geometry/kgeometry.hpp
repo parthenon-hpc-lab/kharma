@@ -35,6 +35,7 @@
 
 #include "decs.hpp"
 #include "types.hpp"
+#include "phoebus_utils/variables.hpp"
 
 #include <parthenon/parthenon.hpp>
 
@@ -50,6 +51,20 @@ namespace KGeometry
  */
 std::shared_ptr<KHARMAPackage> Initialize(
     ParameterInput* pin, std::shared_ptr<Packages_t>& packages);
+
+/**
+ * Type-based names for the geometry fields, for SparsePacks:
+ *   pack(b, kg::gcov(n), k, j, i)
+ * The second argument is the field's name string, as registered with Parthenon.
+ */
+namespace kg
+{
+VARIABLE_CUSTOM(gcov, kg.gcov);
+VARIABLE_CUSTOM(gcon, kg.gcon);
+VARIABLE_CUSTOM(gdet, kg.gdet);
+VARIABLE_CUSTOM(conn, kg.conn);
+VARIABLE_CUSTOM(gdet_conn, kg.gdet_conn);
+} // namespace kg
 
 // Flat component indices into the kg.* fields.  The fields mirror the GRCoordinates
 // caches, with the location folded into the component index:
@@ -70,26 +85,30 @@ KOKKOS_FORCEINLINE_FUNCTION int conn_idx(const int mu, const int nu, const int l
 }
 
 /**
+ * The pack type for writing the kg.* fields of one block.
+ */
+using FieldPack = parthenon::SparsePack<kg::gcov, kg::gcon, kg::gdet, kg::conn, kg::gdet_conn>;
+
+/**
  * Out adapter for GeomFill: writes the kg.* package fields of one block.
- * Fields have one k plane, so k is always 0.
+ * Block-level pack, so b = 0.  Fields have one k plane, so k = 0.
  */
 struct FieldOut {
-    parthenon::VariablePack<Real> pack;
-    int i_gcov, i_gcon, i_gdet, i_conn, i_gdet_conn;
+    FieldPack pack;
     KOKKOS_FORCEINLINE_FUNCTION Real& gcov(const Loci loc, const int j, const int i,
         const int mu, const int nu) const
-    { return pack(i_gcov + metric_idx(loc, mu, nu), 0, j, i); }
+    { return pack(0, kg::gcov(metric_idx(loc, mu, nu)), 0, j, i); }
     KOKKOS_FORCEINLINE_FUNCTION Real& gcon(const Loci loc, const int j, const int i,
         const int mu, const int nu) const
-    { return pack(i_gcon + metric_idx(loc, mu, nu), 0, j, i); }
+    { return pack(0, kg::gcon(metric_idx(loc, mu, nu)), 0, j, i); }
     KOKKOS_FORCEINLINE_FUNCTION Real& gdet(const Loci loc, const int j, const int i) const
-    { return pack(i_gdet + gdet_idx(loc), 0, j, i); }
+    { return pack(0, kg::gdet(gdet_idx(loc)), 0, j, i); }
     KOKKOS_FORCEINLINE_FUNCTION Real& conn(const int j, const int i, const int mu,
         const int nu, const int lam) const
-    { return pack(i_conn + conn_idx(mu, nu, lam), 0, j, i); }
+    { return pack(0, kg::conn(conn_idx(mu, nu, lam)), 0, j, i); }
     KOKKOS_FORCEINLINE_FUNCTION Real& gdet_conn(const int j, const int i, const int mu,
         const int nu, const int lam) const
-    { return pack(i_gdet_conn + conn_idx(mu, nu, lam), 0, j, i); }
+    { return pack(0, kg::gdet_conn(conn_idx(mu, nu, lam)), 0, j, i); }
 };
 
 /**
@@ -102,6 +121,6 @@ void SetGeometryBlock(MeshBlock* pmb, ParameterInput* pin);
 /**
  * Compare one block's fields against its GRCoordinates caches.  Throws on mismatch.
  */
-void VerifyBlock(MeshBlock* pmb);
+void VerifyBlock(MeshBlockData<Real>* rc);
 
 } //namespace KGeometry

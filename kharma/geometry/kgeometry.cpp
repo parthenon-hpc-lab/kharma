@@ -32,6 +32,7 @@
  *  OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  */
 #include "kgeometry.hpp"
+#include "config.hpp"
 #include "geometry_fill.hpp"
 
 std::shared_ptr<KHARMAPackage> KGeometry::Initialize(
@@ -75,31 +76,29 @@ std::shared_ptr<KHARMAPackage> KGeometry::Initialize(
     // Shapes are {i, j, k, components}, i fastest.  Faces/corners need the extra +1.
     const int nmetric = NLOC * GR_DIM * GR_DIM;
     const int nconn = GR_DIM * GR_DIM * GR_DIM;
-    pkg->AddField("kg.gcov", Metadata(flags, std::vector<int>{n1 + 1, n2 + 1, 1, nmetric}));
-    pkg->AddField("kg.gcon", Metadata(flags, std::vector<int>{n1 + 1, n2 + 1, 1, nmetric}));
-    pkg->AddField("kg.gdet", Metadata(flags, std::vector<int>{n1 + 1, n2 + 1, 1, NLOC}));
+    pkg->AddField<kg::gcov>(Metadata(flags, std::vector<int>{n1 + 1, n2 + 1, 1, nmetric}));
+    pkg->AddField<kg::gcon>(Metadata(flags, std::vector<int>{n1 + 1, n2 + 1, 1, nmetric}));
+    pkg->AddField<kg::gdet>(Metadata(flags, std::vector<int>{n1 + 1, n2 + 1, 1, NLOC}));
     // Connections exist only at cell centers, as in GRCoordinates
-    pkg->AddField("kg.conn", Metadata(flags, std::vector<int>{n1, n2, 1, nconn}));
-    pkg->AddField("kg.gdet_conn", Metadata(flags, std::vector<int>{n1, n2, 1, nconn}));
+    pkg->AddField<kg::conn>(Metadata(flags, std::vector<int>{n1, n2, 1, nconn}));
+    pkg->AddField<kg::gdet_conn>(Metadata(flags, std::vector<int>{n1, n2, 1, nconn}));
 #endif
 
     return pkg;
 }
 
-// Pack this block's geometry fields by name (flag-based packs would skip them)
-static KGeometry::FieldOut GetFieldOut(MeshBlock* pmb)
+// Pack this block's geometry fields by type
+static KGeometry::FieldOut GetFieldOut(MeshBlockData<Real>* rc)
 {
-    auto rc = pmb->meshblock_data.Get();
-    PackIndexMap imap;
-    auto pack = rc->PackVariables(std::vector<std::string>{"kg.gcov", "kg.gcon",
-        "kg.gdet", "kg.conn", "kg.gdet_conn"}, imap);
-    return KGeometry::FieldOut{pack, imap["kg.gcov"].first, imap["kg.gcon"].first,
-        imap["kg.gdet"].first, imap["kg.conn"].first, imap["kg.gdet_conn"].first};
+    using namespace KGeometry;
+    static auto desc = parthenon::MakePackDescriptor<kg::gcov, kg::gcon, kg::gdet, kg::conn, kg::gdet_conn>(rc);
+    return FieldOut{desc.GetPack(rc)};
 }
 
 void KGeometry::SetGeometryBlock(MeshBlock* pmb, ParameterInput* pin)
 {
 #if !FAST_CARTESIAN
+    auto rc = pmb->meshblock_data.Get().get();
     const auto& params = pmb->packages.Get("KGeometry")->AllParams();
     const int n1 = params.Get<int>("n1");
     const int n2 = params.Get<int>("n2");
@@ -111,21 +110,28 @@ void KGeometry::SetGeometryBlock(MeshBlock* pmb, ParameterInput* pin)
     PARTHENON_REQUIRE(G.n1 == n1 && G.n2 == n2,
         "KGeometry field size does not match GRCoordinates cache size!");
 
-    const FieldOut out = GetFieldOut(pmb);
+    const FieldOut out = GetFieldOut(rc);
+    // MDRange (pmb->par_for), not DEFAULT_LOOP_PATTERN, on purpose: it matches the
+    // GRCoordinates fill, so the compiled code and the results agree bit for bit and
+    // verify can test exact equality.  A flat-range loop compiles differently (FMA,
+    // vectorization) and differs in the last bits, which the McKinney correction
+    // amplifies to ~1e-14 in gdet_conn.  Switch to DEFAULT_LOOP_PATTERN in Phase 3,
+    // once the GRCoordinates caches are gone.
     pmb->par_for("kgeometry_fill", 0, n2, 0, n1,
         KOKKOS_LAMBDA(const int& j, const int& i)
         {
             GeomFill::fill_point(G, connection_average_points, n1, n2, j, i, out);
         });
     if (params.Get<bool>("correct_connections")) {
-        pmb->par_for("kgeometry_correct_connections", 0, n2 - 1, 0, n1 - 1,
+        pmb->par_for("kgeometry_correct_connections",
+            0, n2-1, 0, n1-1,
             KOKKOS_LAMBDA(const int& j, const int& i)
             {
                 GeomFill::correct_connections_point(G, j, i, out);
             });
     }
 
-    if (params.Get<bool>("verify")) VerifyBlock(pmb);
+    if (params.Get<bool>("verify")) VerifyBlock(rc);
 #endif
 }
 
@@ -135,14 +141,15 @@ KOKKOS_FORCEINLINE_FUNCTION bool same(const Real a, const Real b)
     return a == b || (a != a && b != b);
 }
 
-void KGeometry::VerifyBlock(MeshBlock* pmb)
+void KGeometry::VerifyBlock(MeshBlockData<Real>* rc)
 {
 #if !FAST_CARTESIAN
+    MeshBlock* pmb = rc->GetBlockPointer();
     const auto& params = pmb->packages.Get("KGeometry")->AllParams();
     const int n1 = params.Get<int>("n1");
     const int n2 = params.Get<int>("n2");
     const GRCoordinates G = pmb->coords;
-    const FieldOut f = GetFieldOut(pmb);
+    const FieldOut f = GetFieldOut(rc);
 
     int nbad = 0;
     parthenon::par_reduce(parthenon::loop_pattern_mdrange_tag, "kgeometry_verify",
