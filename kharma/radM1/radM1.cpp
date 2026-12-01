@@ -1058,38 +1058,133 @@ void RadM1::AddSourceImplicitly(
         // Fluid-frame solver first!  It end up rescuing most cells the PMHD solve leaves,
         // and costs far less than P_rad, which inverts the gas at every residual
         // evaluation
-        Kokkos::parallel_for("RadM1_Implicit_FluidFrame",
-            DynPolicy(pmb->exec_space, 0, nfall),
-            KOKKOS_LAMBDA (const int t)
+        // To split FF solver, I, unfortunaly, need to keep track of the states in between the splits
+        // I do this as kokkos views, which are allocated once and reused for every split.  This is a bit of a memory hog, but I don't see a better way to do this.
+        Kokkos::View<Real**> ffs(
+            Kokkos::view_alloc(Kokkos::WithoutInitializing, "RadM1_FF_state"), nfall, FF_NSTATE);
+        Kokkos::View<Real**, Kokkos::LayoutRight> ffv(
+            Kokkos::view_alloc(Kokkos::WithoutInitializing, "RadM1_FF_saved"), nfall, 24);
+        Kokkos::View<int*> ff_status("RadM1_FF_status", nfall), ff_niter("RadM1_FF_niter", nfall),
+            ff_why("RadM1_FF_why", nfall);
+        Kokkos::View<Real**> ffj(
+            Kokkos::view_alloc(Kokkos::WithoutInitializing, "RadM1_FF_jacobian"), 4 * nfall, 5);
+        Kokkos::View<int*> act(
+            Kokkos::view_alloc(Kokkos::WithoutInitializing, "RadM1_FF_active"), nfall);
+        Kokkos::View<int*> act_next(
+            Kokkos::view_alloc(Kokkos::WithoutInitializing, "RadM1_FF_active_next"), nfall);
+
+        Kokkos::parallel_for("RadM1_FF_Init", Kokkos::RangePolicy<>(pmb->exec_space, 0, nfall),
+            KOKKOS_LAMBDA (const int c)
             {
-                const int idx = todo(t);
+                const int idx = todo(c);
+
                 const int k = kb.s + idx / (nj * ni), j = jb.s + (idx / ni) % nj,
                           i = ib.s + idx % ni;
-                Real U_save[9], P_save[9], B_save[3], PB_save[3];
-                build_star(k, j, i, U_save, P_save, B_save, PB_save);
-                Real U_entry[8], P_entry[9];
+                build_star(k, j, i, &ffv(c, 0), &ffv(c, 9), &ffv(c, 18), &ffv(c, 21));
+                Real U_entry[8], P_entry[9], s[FF_NSTATE];
                 get_entry(k, j, i, U_entry, P_entry);
+                ff_status(c) = ff_init(G, P_init_substep, m_p, k, j, i, dt_impl, eos,
+                    src_rootfind_tol, rad_opac, U_entry, ff_eq_guess, s, ff_why(c));
+                for (int n = 0; n < FF_NSTATE; n++) ffs(c, n) = s[n];
+                act(c) = c;
+            });
 
-                Real dS[5] = {0., 0., 0., 0., 0.};
-                int nit = 0;
-                int why = 0;
-                const int rflagl = solve_4d_pmhd_ff(G, P_init_substep, m_p, k, j, i,
-                    dt_impl, eos, src_rootfind_tol, ff_maxiter, rad_opac, U_entry, dS,
-                    &nit, &why, ff_eq_guess, prad_fallback ? 0. : accept_tol);
-                solver_count(2, k, j, i) = (why > 0) ? -why : nit;
+        int nact = nfall;
+        while (nact > 0) {
+            Kokkos::parallel_scan("RadM1_FF_Active",
+                Kokkos::RangePolicy<>(pmb->exec_space, 0, nact),
+                KOKKOS_LAMBDA(const int t, int& n, const bool final)
+                {
+                    const int c = act(t);
+                    if (ff_status(c) != 0) return;
+                    if (final) act_next(n) = c;
+                    n++;
+                },
+                nact);
+            std::swap(act, act_next);
+            if (nact == 0) break;
+
+            Kokkos::parallel_for("RadM1_FF_Jacobian",
+                Kokkos::RangePolicy<>(pmb->exec_space, 0, 4 * nact),
+                KOKKOS_LAMBDA (const int q)
+                {
+                    const int c = act(q / 4), m = q % 4, idx = todo(c);
+                    const int k = kb.s + idx / (nj * ni), j = jb.s + (idx / ni) % nj,
+                              i = ib.s + idx % ni;
+                    Real U_entry[8], P_entry[9];
+                    get_entry(k, j, i, U_entry, P_entry);
+                    Real xp[4];
+                    for (int n = 0; n < 4; n++) xp[n] = ffs(c, FF_X + n);
+                    xp[m] += (m == 0) ? 1.e-6 * xp[0]
+                                      : 1.e-6 * m::max(1.e-8 / m::sqrt(G.gcov(Loci::center,
+                                                                     j, i, m, m)),
+                                                    m::abs(xp[m]));
+                    Real fp[4], ep, emp, rp, Pp[4], Gp;
+                    ffj(q, 0) = ff_residual(G, P_init_substep, m_p, k, j, i, dt_impl, eos,
+                        rad_opac, U_entry, ffs(c, FF_DRHO), xp, fp, ep, emp, rp, Pp, Gp);
+                    for (int n = 0; n < 4; n++) ffj(q, 1 + n) = fp[n];
+                });
+
+            Kokkos::parallel_for("RadM1_FF_Newton", Kokkos::RangePolicy<>(pmb->exec_space, 0, nact),
+                KOKKOS_LAMBDA (const int t)
+                {
+                    const int c = act(t), idx = todo(c);
+                    const int k = kb.s + idx / (nj * ni), j = jb.s + (idx / ni) % nj,
+                              i = ib.s + idx % ni;
+                    Real U_entry[8], P_entry[9], s[FF_NSTATE], jf[4][5];
+                    get_entry(k, j, i, U_entry, P_entry);
+                    for (int n = 0; n < FF_NSTATE; n++) s[n] = ffs(c, n);
+                    for (int m = 0; m < 4; m++)
+                        for (int n = 0; n < 5; n++) jf[m][n] = ffj(4 * t + m, n);
+                    ff_status(c) = ff_newton(G, P_init_substep, m_p, k, j, i, dt_impl, eos,
+                        src_rootfind_tol, ff_maxiter, rad_opac, U_entry, jf, s, ff_niter(c),
+                        ff_why(c));
+                    for (int n = 0; n < FF_NSTATE; n++) ffs(c, n) = s[n];
+
+                });
+        }
+
+        Kokkos::parallel_for("RadM1_FF_Finish", Kokkos::RangePolicy<>(pmb->exec_space, 0, nfall),
+            KOKKOS_LAMBDA (const int c)
+            {
+                const int idx = todo(c);
+                const int k = kb.s + idx / (nj * ni), j = jb.s + (idx / ni) % nj,
+                          i = ib.s + idx % ni;
+                const int why = ff_why(c);
+                solver_count(2, k, j, i) = (why > 0) ? -why : ff_niter(c);
+
+
 
                 // On failure the flag stays pending_prad(_starfix) for the P_rad kernel,
                 // unless that fallback is off. Then FF is the last solver, and a failed
                 // solve whose best state reached accept_tol is accepted
-                if (rflagl == static_cast<int>(SIS::success)) {
-                    apply_source(k, j, i, dS, static_cast<int>(SIS::ufluid_success));
-                } else if (rflagl == static_cast<int>(SIS::relaxed_success)) {
-                    apply_source(k, j, i, dS, rflagl);
+                const bool converged = ff_status(c) == 1;
+                if (converged || ffs(c, FF_ERRBEST) <= (prad_fallback ? 0. : accept_tol)) {
+                    // Exchange exactly the solved change, so the updated gas is the solved state
+                    Real lambda[2], B_P[NVEC] = {0.}, U_entry[8], P_entry[9];
+                    fill_eos_lambda(P_init_substep, m_p, k, j, i, lambda);
+                    if (m_p.B1 >= 0)
+                        for (int v = 0; v < NVEC; v++)
+                            B_P[v] = P_init_substep(m_p.B1 + v, k, j, i);
+                    get_entry(k, j, i, U_entry, P_entry);
+                    Real uvec[NVEC] = {ffs(c, FF_XBEST + 1), ffs(c, FF_XBEST + 2),
+                        ffs(c, FF_XBEST + 3)}, rho_ut, U_mhd[4], dS[5];
+                    GRMHD::p_to_u_mhd(G, ffs(c, FF_RHOBEST), ffs(c, FF_XBEST), uvec, B_P, eos,
+                        lambda, k, j, i, rho_ut, U_mhd);
+                    for (int n = 0; n < 4; n++) dS[n] = -(U_mhd[n] - U_entry[n]) / dt_impl;
+                    dS[4] = ffs(c, FF_GUBEST);
+
+                    apply_source(k, j, i, dS,
+                        static_cast<int>(converged ? SIS::ufluid_success : SIS::relaxed_success));
+
+
+
                 } else if (!prad_fallback) {
                     apply_history(k, j, i);
                     rimplflag(0, k, j, i) = static_cast<int>(SIS::failure);
                 }
-                restore(k, j, i, U_save, P_save, B_save, PB_save);
+                // Restore the saved state
+                restore(k, j, i, &ffv(c, 0), &ffv(c, 9), &ffv(c, 18), &ffv(c, 21));
             });
         if (!prad_fallback) continue;
 
