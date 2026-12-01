@@ -138,6 +138,8 @@ std::shared_ptr<KHARMAPackage> RadM1::Initialize(
                                        std::vector<int>{13}));
     Real u_rad_floor = pin->GetOrAddReal("radM1", "u_rad_floor", 1.e-40);
     pkg->AllParams().Add("u_rad_floor", u_rad_floor);
+    pkg->AllParams().Add("horizon_floor", pin->GetOrAddBoolean("radM1", "horizon_floor", false));
+
 
     Real src_rootfind_eps = pin->GetOrAddReal("radM1", "src_rootfind_eps", 1e-8);
     Real src_rootfind_tol = pin->GetOrAddReal("radM1", "src_rootfind_tol", 1e-8);
@@ -275,6 +277,8 @@ void RadM1::ApplyRadM1Floors(MeshBlockData<Real>* rc, IndexDomain domain)
     auto& params = pmb->packages.Get("RadM1")->AllParams();
 
     const Real erad_floor = params.Get<Real>("u_rad_floor");
+    const bool horizon_floor = params.Get<bool>("horizon_floor");
+
     PackIndexMap prims_map;
     auto P = rc->PackVariables({Metadata::GetUserFlag("Primitive")}, prims_map);
     const VarMap m_p(prims_map, false);
@@ -296,7 +300,8 @@ void RadM1::ApplyRadM1Floors(MeshBlockData<Real>* rc, IndexDomain domain)
     pmb->par_for("ApplyRadM1Floors", kb.s, kb.e, jb.s, jb.e, ib.s, ib.e,
         KOKKOS_LAMBDA (const int &k, const int &j, const int &i)
         {
-            if (P(m_p.UU_RAD, k, j, i) < erad_floor) {
+            if (P(m_p.UU_RAD, k, j, i) < erad_floor ||
+                (horizon_floor && inside_horizon(G, k, j, i, Loci::center))) {
                 P(m_p.UU_RAD, k, j, i) = erad_floor;
                 P(m_p.U1_RAD, k, j, i) = 0.0;
                 P(m_p.U2_RAD, k, j, i) = 0.0;
@@ -421,6 +426,8 @@ TaskStatus RadM1::FixRadiation(MeshBlockData<Real>* rc)
     GridScalar rimplflag = rc->Get("rimplflag").data;
 
     const Real erad_floor = pmb->packages.Get("RadM1")->Param<Real>("u_rad_floor");
+    const bool horizon_floor = pmb->packages.Get("RadM1")->Param<bool>("horizon_floor");
+
 
     const IndexRange3 b = KDomain::GetPhysicalRange(rc);
 
@@ -431,7 +438,7 @@ TaskStatus RadM1::FixRadiation(MeshBlockData<Real>* rc)
             const bool bad = inv_bad || rimplflag(0, k, j, i) ==
                 static_cast<int>(StatusImplicitStep::failure);
 
-            if (bad) {
+            if (bad && !(horizon_floor && inside_horizon(G, k, j, i, Loci::center))) {
                 double wsum = 0.;
                 double sum[4] = {0.};
                 for (int n = -1; n <= 1; n++) {
@@ -443,7 +450,8 @@ TaskStatus RadM1::FixRadiation(MeshBlockData<Real>* rc)
                                     rad_inversion_failed(rinvflag(0, kk, jj, ii)) ||
                                     rimplflag(0, kk, jj, ii) ==
                                         static_cast<int>(StatusImplicitStep::failure);
-                                if (!nbad) {
+                                if (!nbad && !(horizon_floor &&
+                                                 inside_horizon(G, kk, jj, ii, Loci::center))) {
                                     double w =
                                         1. / (m::abs(l) + m::abs(m) + m::abs(n) + 1);
                                     wsum += w;
@@ -582,6 +590,9 @@ void RadM1::AddSourceImplicitly(
         const Real dt_impl = (1.0 - 1.0 / std::sqrt(2.0)) * dt_full;
         const Real w_solve = dt_impl / dt;
         const Real w_hist = (stage == 2) ? std::sqrt(2.0) * dt_full / dt : 0.0;
+
+        const bool horizon_floor = pmb->packages.Get("RadM1")->Param<bool>("horizon_floor");
+
 
         // Solver parameters, such as iteration limits, tolerances, FD stepsize, etc...
         const Real src_rootfind_eps = params.Get<Real>("src_rootfind_eps");
@@ -1011,7 +1022,8 @@ void RadM1::AddSourceImplicitly(
                 if ((P_init_substep(m_p.U1_RAD, k, j, i) == 0.0 &&
                         P_init_substep(m_p.U3_RAD, k, j, i) == 0.0) ||
                     (P_init_substep(m_p.U1, k, j, i) == 0.0 &&
-                        P_init_substep(m_p.U3, k, j, i) == 0.0)) {
+                        P_init_substep(m_p.U3, k, j, i) == 0.0) ||
+                    (horizon_floor && inside_horizon(G, k, j, i, Loci::center))) {
                     apply_history(k, j, i);
                     rimplflag(0, k, j, i) = static_cast<int>(SIS::success);
                     return;
