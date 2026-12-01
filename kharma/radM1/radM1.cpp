@@ -427,9 +427,10 @@ TaskStatus RadM1::FixRadiation(MeshBlockData<Real>* rc)
     pmb->par_for("fix_radiation", b.ks, b.ke, b.js, b.je, b.is, b.ie,
         KOKKOS_LAMBDA (const int &k, const int &j, const int &i)
         {
-            const bool bad =
-                rad_inversion_failed(rinvflag(0, k, j, i)) ||
-                rimplflag(0, k, j, i) == static_cast<int>(StatusImplicitStep::failure);
+            const bool inv_bad = rad_inversion_failed(rinvflag(0, k, j, i));
+            const bool bad = inv_bad || rimplflag(0, k, j, i) ==
+                static_cast<int>(StatusImplicitStep::failure);
+
             if (bad) {
                 double wsum = 0.;
                 double sum[4] = {0.};
@@ -462,24 +463,47 @@ TaskStatus RadM1::FixRadiation(MeshBlockData<Real>* rc)
                 }
 
                 if (wsum < 1.e-10) {
-                    Prad(m_prad.UU_RAD, k, j, i) = erad_floor;
-                    Prad(m_prad.U1_RAD, k, j, i) = 0.;
-                    Prad(m_prad.U2_RAD, k, j, i) = 0.;
-                    Prad(m_prad.U3_RAD, k, j, i) = 0.;
+                    if (inv_bad) {
+                        Prad(m_prad.UU_RAD, k, j, i) = erad_floor;
+                        Prad(m_prad.U1_RAD, k, j, i) = 0.;
+                        Prad(m_prad.U2_RAD, k, j, i) = 0.;
+                        Prad(m_prad.U3_RAD, k, j, i) = 0.;
+                    }
                 } else {
                     const Real gdet = G.gdet(Loci::center, j, i);
                     Real U_avg[4], P_avg[4];
                     for (int mu = 0; mu < GR_DIM; mu++) U_avg[mu] = sum[mu] / wsum * gdet;
-                    const auto st = RadM1::u_to_p_rad(
-                        G, U_avg, P_avg, k, j, i, nullptr, RadLimiterType::BASIC);
-                    if (rad_inversion_failed(static_cast<int>(st))) {
-                        P_avg[0] = erad_floor;
-                        P_avg[1] = P_avg[2] = P_avg[3] = 0.;
+                                        bool keep = false;
+                    if (!inv_bad) {
+                        const Real Po[4] = {Prad(m_prad.UU_RAD, k, j, i),
+                            Prad(m_prad.U1_RAD, k, j, i), Prad(m_prad.U2_RAD, k, j, i),
+                            Prad(m_prad.U3_RAD, k, j, i)};
+                        Real To[GR_DIM];
+                        RadM1::calc_tensor(G, Po, 0, j, i, To);
+                        const Real e_own = -To[0] * gdet;
+                        const Real e_avg = -U_avg[0];
+                        if (e_own > 0. && e_avg > 0.) {
+                            if (e_avg > e_own)
+                                for (int mu = 0; mu < GR_DIM; mu++) U_avg[mu] *= e_own / e_avg;
+                        } else {
+                            keep = true;
+                        }
                     }
-                    Prad(m_prad.UU_RAD, k, j, i) = P_avg[0];
-                    Prad(m_prad.U1_RAD, k, j, i) = P_avg[1];
-                    Prad(m_prad.U2_RAD, k, j, i) = P_avg[2];
-                    Prad(m_prad.U3_RAD, k, j, i) = P_avg[3];
+                    if (!keep) {
+                        const auto st = RadM1::u_to_p_rad(
+                            G, U_avg, P_avg, k, j, i, nullptr, RadLimiterType::BASIC);
+                        if (rad_inversion_failed(static_cast<int>(st))) {
+                            keep = !inv_bad;
+                            P_avg[0] = erad_floor;
+                            P_avg[1] = P_avg[2] = P_avg[3] = 0.;
+                        }
+                    }
+                    if (!keep) {
+                        Prad(m_prad.UU_RAD, k, j, i) = P_avg[0];
+                        Prad(m_prad.U1_RAD, k, j, i) = P_avg[1];
+                        Prad(m_prad.U2_RAD, k, j, i) = P_avg[2];
+                        Prad(m_prad.U3_RAD, k, j, i) = P_avg[3];
+                    }
                 }
             }
         });
