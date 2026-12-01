@@ -129,6 +129,9 @@ inline TaskStatus GetFlux(MeshData<Real>* md)
     // Opacity model, to compute the opacity of each face state for its signal speeds
     const RadM1::RadOpac rad_opac =
         (use_rad) ? RadM1::GetRadOpac(packages) : RadM1::RadOpac();
+    const auto& pflag_all =
+        (use_rad) ? md->PackVariables(std::vector<std::string>{"pflag"}) : cmax;
+
 
     const auto& P_all = md->PackVariables(
         std::vector<MetadataFlag>{Metadata::GetUserFlag("Primitive"), Metadata::Cell},
@@ -406,7 +409,11 @@ inline TaskStatus GetFlux(MeshData<Real>* md)
             // characteristic speeds.
             if (use_rad) {
                 Real cmaxL_rad, cminL_rad;
-                const Real kap_l = RadM1::calc_kappa_tot(
+                const bool thin = RadM1::inside_horizon(G, k, j, i, loc) ||
+                                  static_cast<int>(pflag_all(bl, 0, k, j, i)) > 0 ||
+                                  static_cast<int>(pflag_all(bl, 0, k - (dir == 3),
+                                      j - (dir == 2), i - (dir == 1))) > 0;
+                const Real kap_l = thin ? 0. : RadM1::calc_kappa_tot(
                     G, Pl_all(bl), m_p, Dtmp, eos, rad_opac, k, j, i, loc);
                 Flux::vchar_rad(
                     G, Pl_all(bl), m_p, kap_l, k, j, i, loc, dir, cmaxL_rad, cminL_rad);
@@ -447,7 +454,12 @@ inline TaskStatus GetFlux(MeshData<Real>* md)
             // speeds.
             if (use_rad) {
                 Real cmaxR_rad, cminR_rad;
-                const Real kap_r = RadM1::calc_kappa_tot(
+                // If this is a thin cell, don't calculate the opacity, just set it to zero.  This is because the
+                const bool thin = RadM1::inside_horizon(G, k, j, i, loc) ||
+                                  static_cast<int>(pflag_all(bl, 0, k, j, i)) > 0 ||
+                                  static_cast<int>(pflag_all(bl, 0, k - (dir == 3),
+                                      j - (dir == 2), i - (dir == 1))) > 0;
+                const Real kap_r = thin ? 0. : RadM1::calc_kappa_tot(
                     G, Pr_all(bl), m_p, Dtmp, eos, rad_opac, k, j, i, loc);
                 Flux::vchar_rad(
                     G, Pr_all(bl), m_p, kap_r, k, j, i, loc, dir, cmaxR_rad, cminR_rad);
