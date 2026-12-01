@@ -287,7 +287,7 @@ TaskStatus SeedBFieldType(MeshBlockData<Real>* rc, ParameterInput* pin,
                 Nr = pin->GetOrAddInteger("b_field", "Nr", 6);
                 Nth = pin->GetOrAddInteger("b_field", "Nth", 4);
                 rmin = pin->GetOrAddReal("b_field", "rmin", 30.0);
-                rmax = pin->GetOrAddReal("b_field", "rmax", 1000.0);
+                rmax_w = pin->GetOrAddReal("b_field", "rmax", 1000.0);
                 thmin = pin->GetOrAddReal("b_field", "thmin", M_PI / 6.0);
                 thmax = pin->GetOrAddReal("b_field", "thmax", 5.0 * M_PI / 6.0);
                 break;
