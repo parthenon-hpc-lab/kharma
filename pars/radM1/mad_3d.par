@@ -13,10 +13,10 @@ nx2 = 192
 nx3 = 192
 
 <parthenon/meshblock>
-nx1 = 96
-nx2 = 48
+nx1 = 288
+nx2 = 192
 # Many boundary options are incompatible with multiple phi blocks
-nx3 = 192
+nx3 = 16
 
 <coordinates>
 base = spherical_ks
@@ -25,8 +25,12 @@ r_out = 1000
 a = 0.9375
 hslope = 0.3
 
+<ismr>
+on = true
+nlevels = 3
+
 <parthenon/time>
-tlim = 2500.0
+tlim = 20000.0
 nlim = -1
 
 <torus>
@@ -42,7 +46,7 @@ type = mad
 beta_min = 100.
 
 <GRMHD>
-cfl = 0.7
+cfl = 0.55
 gamma = 1.666667
 
 <flux>
@@ -68,6 +72,7 @@ outer_x2 = reflecting
 frame = normal
 rho_min_geom = 1e-6
 u_min_geom   = 1e-8
+bsq_over_rho_max = 1e6
 # Enable to preserve momentum in all cases at the cost of much more
 # density injection
 use_rho_to_slow = false
@@ -78,7 +83,7 @@ use_rho_to_slow = false
 <fofc>
 # FOFC is disabled by default because of tests but recommended
 # for most production runs
-on = true
+on = false
 pcp = false
 
 <eos>
@@ -87,6 +92,7 @@ gamma = 1.666667
 
 
 <radM1>
+horizon_floor = true
 on = true
 mu = 0.6
 #Solver quantities
@@ -107,13 +113,13 @@ pmhd_maxiter = 3
 ff_maxiter = 20
 # Start the FF solver from the gas-radiation equilibrium temperature
 ff_eq_guess = true
-
+accept_tol = 1e-3
 
 <units>
 on = true
 scale_free = false
 geom_mass_msun = 10
-fluid_density_cgs = 2.9e-5
+fluid_density_cgs = 1.22e-05
 
 <opac>
 # type here sets if you wanna handle the opacities yourself or give it to singularity opac
@@ -132,16 +138,19 @@ flag_verbose = 2
 <parthenon/output0>
 file_type = hdf5
 write_xdmf = false
-dt = 2.0
+dt = 6.0
 single_precision_output = true
 variables = prims, divB, jcon, fflag, pflag, fofcflag, rimplflag, rinvflag, solver_count
 
 <parthenon/output1>
 file_type = rst
 write_xdmf = false
-dt = 25.0
+dt = 20.0
 
 <parthenon/output2>
 file_type = hst
 dt = 3.0
 variables = all_reductions
+
+<inverter>
+backstop_stuck_n = 6

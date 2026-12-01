@@ -37,7 +37,8 @@ parthenon::constants::PhysicalConstants<parthenon::constants::CGS> pc;
 
 using names_t = std::vector<std::string>;
 const names_t valid_eos_names = {IdealGas::EosType()
-#if defined(SPINER_USE_HDF) && defined(KHARMA_TABULATED_EOS)                                     ,
+#if defined(SPINER_USE_HDF) && defined(KHARMA_TABULATED_EOS)
+                                     ,
     StellarCollapse::EosType()
 #endif
 };
