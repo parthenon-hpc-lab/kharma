@@ -507,6 +507,9 @@ RadM1::RadOpac RadM1::GetRadOpac(Packages_t& packages)
     rad_opac.units_cgs =
         packages.Get("Units")->AllParams().Get<Units::UnitConversions>("unit_conv");
     rad_opac.sing_opac = opac_pars.Get<Microphysics::Opacities>("opacities");
+    if (static_cast<OpacityType>(rad_opac.opacity_type) == OpacityType::Default)
+        rad_opac.a_rad = rad_opac.sing_opac.EnergyDensityFromTemperature(1.0);
+
     return rad_opac;
 }
 

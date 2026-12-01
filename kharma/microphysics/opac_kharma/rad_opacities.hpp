@@ -41,6 +41,7 @@ class RadOpac
     Real const_kappa_a;
     Real const_kappa_sc;
     Real mean_molecular_weight;
+    Real a_rad = 0;
     bool use_bremsstrahlung, use_synchrotron, use_tops_table;
     Units::UnitConversions units_cgs;
     Microphysics::Opacities sing_opac;
@@ -147,7 +148,7 @@ class RadOpac
             case OpacityType::Transparent:
                 return 0.0;
             default: {
-                return sing_opac.EnergyDensityFromTemperature(Tg);
+                return a_rad * (Tg * Tg * Tg * Tg);
             }
         }
     }
@@ -173,17 +174,11 @@ class RadOpac
             case OpacityType::Transparent:
                 return 0.0;
             default:
-                return sing_opac.TemperatureFromEnergyDensity(E_hat);
+                return m::sqrt(m::sqrt(E_hat / a_rad));
         }
     }
 
   private:
-    KOKKOS_INLINE_FUNCTION
-    Real klein_nishina(const Real T_cgs) const
-    {
-        return 1.0 / (1.0 + m::pow(T_cgs / 4.5e8, 0.86));
-    }
-
     // Spiner extrapolates log(kappa) linearly from the edge cells of a table, which
     // can give unphysical opacities elsewhere. So the TOPS lookups are clamped to the
     // table, and outside it:
@@ -242,8 +237,10 @@ class RadOpac
 
         // Klein-Nishina at the photon temperature in place of the table's at T_q
         const Real T_ph = isfinite(Trad) ? m::abs(Trad) : T;
-        const Real fac =
-            rho / rho_q * klein_nishina(T_ph * T_unit) / klein_nishina(T_q * T_unit);
+        const Real fac = rho / rho_q *
+                    (1.0 + m::exp(0.86 * m::log(T_q * T_unit / 4.5e8))) /
+                    (1.0 + m::exp(0.86 * m::log(T_ph * T_unit / 4.5e8)));
+
         return fac * sing_opac.RosselandMeanScatteringCoefficient(rho_q, T_q);
     }
 
@@ -263,7 +260,7 @@ class RadOpac
             R_ei = 1.0 + 1.76 * m::pow(Theta_e, 1.34);
             R_ee =
                 1.7 * Theta_e *
-                (1.0 + 1.1 * Theta_e + Theta_e * Theta_e - 1.06 * m::pow(Theta_e, 2.5));
+                (1.0 + 1.1 * Theta_e + Theta_e * Theta_e - 1.06 * Theta_e * Theta_e * m::sqrt(Theta_e));
         } else {
             R_ei = 1.4 * m::sqrt(Theta_e) * (m::log(1.12 * Theta_e + 0.48) + 1.5);
             R_ee = 1.7 * m::sqrt(Theta_e) * 1.46 * (1.28 + m::log(1.12 * Theta_e));
@@ -271,7 +268,7 @@ class RadOpac
 
         const Real zeta = m::min(m::max(Trad_cgs / Tg_cgs, 1.0e-5), 1.0e5);
         const Real a = 0.532, b = 3.14, c = 4.52;
-        const Real kappa_ei_cgs = 1.2e24 * m::pow(Tg_cgs, -3.5) * rho_cgs * rho_cgs *
+        const Real kappa_ei_cgs = 1.2e24 * 1.0 / (Tg_cgs * Tg_cgs * Tg_cgs * m::sqrt(Tg_cgs)) * rho_cgs * rho_cgs *
                                   (1.0 + X) * (1.0 - Z) * R_ei * a * m::pow(zeta, -b) *
                                   m::log(1.0 + c * zeta);
         const Real kappa_ee_cgs =
@@ -308,12 +305,12 @@ class RadOpac
         const Real c = agn ? 3.44 : 0.000763, d = agn ? 9.3 : 0.616;
         const Real e = agn ? 3.095 : 2.917;
 
-        Real kappa_cgs =
-            5.85374e-14 * n_e * phi / (Theta_e * Theta_e * Theta_e * Trad_cgs) / rho_cgs;
-        kappa_cgs *= 1.0 / (1.0 / (a * m::pow(phi, -b) * m::log(1.0 + c * phi)) +
-                               1.0 / (d * m::pow(phi, -e)));
+        const Real lphi = m::log(phi);
+        const Real A = a * m::exp(-b * lphi) * m::log(1.0 + c * phi);
+        const Real B = d * m::exp(-e * lphi);
+        Real kappa = 5.85374e-14 * n_e * phi / (Theta_e * Theta_e * Theta_e * Trad_cgs) *
+                     (A * B / (A + B)) * units_cgs.GetLengthCodeToCGS();
 
-        Real kappa = kappa_cgs * rho_cgs * units_cgs.GetLengthCodeToCGS();
         if (!isfinite(kappa)) kappa = 0.0;
         return kappa;
     }
