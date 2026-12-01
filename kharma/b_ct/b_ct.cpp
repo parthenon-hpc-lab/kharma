@@ -284,8 +284,11 @@ TaskStatus B_CT::BlockUtoP(MeshBlockData<Real>* rc, IndexDomain domain, bool coa
                     offset; // if F2 B field at j_f + offset face is positive when
                             // pointing out of the cell, +1.
 
+                auto B3c = rc->PackVariables(std::vector<std::string>{"ismr.B3c"});
+                const bool have_b3c = B3c.GetDim(4) > 0;
+
                 // F3 average
-                pmb->par_for("B_CT_derefine_poles_avg_F3", bF3.ks, bF3.ke, j_p.s, j_p.e,
+                pmb->par_for("B_CT_derefine_poles_avg_F3", bCC.ks, bCC.ke, j_p.s, j_p.e,
                     bCC.is, bCC.ie,
                     KOKKOS_LAMBDA(const int& k, const int& j, const int& i)
                     {
@@ -304,11 +307,22 @@ TaskStatus B_CT::BlockUtoP(MeshBlockData<Real>* rc, IndexDomain domain, bool coa
                         const int k_end = k_start + coarse_cell_len;
 
                         // ISMR is only used in 3D, so we don't need a gate on ndim
-                        B_P(V3, k, j, i) =
-                            (B_Uf(F3, 0, k_start, j_c, i) / G.gdet(Loci::face3, j_c, i) +
-                                B_Uf(F3, 0, k_end, j_c, i) /
-                                    G.gdet(Loci::face3, j_c, i)) /
-                            2;
+                        Real b3 = 0.;
+                        for (int kt = 0; kt < coarse_cell_len; ++kt)
+                            b3 += 0.5 *
+                                  (B_Uf(F3, 0, k_start + kt, j_c, i) +
+                                      B_Uf(F3, 0, k_start + kt + 1, j_c, i)) /
+                                  G.gdet(Loci::face3, j_c, i);
+                        B_P(V3, k, j_c, i) = b3 / coarse_cell_len;
+                        if (have_b3c && B3c(0, k, j_c, i) != 0.)
+                            B_P(V3, k, j_c, i) = B3c(0, k, j_c, i);
+                        Real b2 = 0.;
+                        for (int kt = 0; kt < coarse_cell_len; ++kt)
+                            b2 += 0.5 * (B_Uf(F2, 0, k_start + kt, j_c, i) /
+                                                G.gdet(Loci::face2, j_c, i) +
+                                            B_Uf(F2, 0, k_start + kt, j_c + 1, i) /
+                                                G.gdet(Loci::face2, j_c + 1, i));
+                        B_P(V2, k, j_c, i) = b2 / coarse_cell_len;
                     });
             }
         }
