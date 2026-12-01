@@ -880,9 +880,10 @@ void UpdateAveragedCtop(MeshData<Real>* md)
                             cmin(V3, k, jf, i) = -cmin_minus;
                             if (use_rad) {
                                 const Real kap =
-                                    static_cast<int>(pflag(k, jf, i)) > 0 ? 0. :
-                                    RadM1::calc_kappa_tot(G, P, m_p, Dtmp, eos, rad_opac,
-                                        k, jf, i, Loci::center);
+                                    static_cast<int>(pflag(k, jf, i)) > 0
+                                        ? 0.
+                                        : RadM1::calc_kappa_tot(G, P, m_p, Dtmp, eos,
+                                              rad_opac, k, jf, i, Loci::center);
                                 for (int dir = X1DIR; dir <= X3DIR; dir++) {
                                     Flux::vchar_rad(G, P, m_p, kap, k, jf, i,
                                         Loci::center, dir, cmax_rad(dir - 1, k, jf, i),

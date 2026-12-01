@@ -142,7 +142,6 @@ std::shared_ptr<KHARMAPackage> Inverter::Initialize(
     pkg->AddField("fail_count",
         Metadata({Metadata::Real, Metadata::Cell, Metadata::Derived, Metadata::OneCopy}));
 
-
     // When not using floors, we need to declare fflag for ourselves
     // m = Metadata({Metadata::Real, Metadata::Cell, Metadata::Derived, Metadata::OneCopy,
     //     Metadata::Overridable});

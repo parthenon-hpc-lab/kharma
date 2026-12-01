@@ -586,9 +586,9 @@ TaskStatus B_CT::DerefinePoles(MeshData<Real>* md)
                         Real b3 = 0.;
                         for (int kt = 0; kt < coarse_cell_len; ++kt)
                             b3 += 0.5 *
-                                    (B_Uf(F3, 0, k_start + kt, j_c, i) +
-                                        B_Uf(F3, 0, k_start + kt + 1, j_c, i)) /
-                                    G.gdet(Loci::face3, j_c, i);
+                                  (B_Uf(F3, 0, k_start + kt, j_c, i) +
+                                      B_Uf(F3, 0, k_start + kt + 1, j_c, i)) /
+                                  G.gdet(Loci::face3, j_c, i);
                         B3c(0, k, j_c, i) = b3 / coarse_cell_len;
                     });
 

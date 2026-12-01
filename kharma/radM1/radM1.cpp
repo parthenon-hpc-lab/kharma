@@ -138,8 +138,8 @@ std::shared_ptr<KHARMAPackage> RadM1::Initialize(
                                        std::vector<int>{13}));
     Real u_rad_floor = pin->GetOrAddReal("radM1", "u_rad_floor", 1.e-40);
     pkg->AllParams().Add("u_rad_floor", u_rad_floor);
-    pkg->AllParams().Add("horizon_floor", pin->GetOrAddBoolean("radM1", "horizon_floor", false));
-
+    pkg->AllParams().Add(
+        "horizon_floor", pin->GetOrAddBoolean("radM1", "horizon_floor", false));
 
     Real src_rootfind_eps = pin->GetOrAddReal("radM1", "src_rootfind_eps", 1e-8);
     Real src_rootfind_tol = pin->GetOrAddReal("radM1", "src_rootfind_tol", 1e-8);
@@ -428,7 +428,6 @@ TaskStatus RadM1::FixRadiation(MeshBlockData<Real>* rc)
     const Real erad_floor = pmb->packages.Get("RadM1")->Param<Real>("u_rad_floor");
     const bool horizon_floor = pmb->packages.Get("RadM1")->Param<bool>("horizon_floor");
 
-
     const IndexRange3 b = KDomain::GetPhysicalRange(rc);
 
     pmb->par_for("fix_radiation", b.ks, b.ke, b.js, b.je, b.is, b.ie,
@@ -436,7 +435,7 @@ TaskStatus RadM1::FixRadiation(MeshBlockData<Real>* rc)
         {
             const bool inv_bad = rad_inversion_failed(rinvflag(0, k, j, i));
             const bool bad = inv_bad || rimplflag(0, k, j, i) ==
-                static_cast<int>(StatusImplicitStep::failure);
+                                            static_cast<int>(StatusImplicitStep::failure);
 
             if (bad && !(horizon_floor && inside_horizon(G, k, j, i, Loci::center))) {
                 double wsum = 0.;
@@ -450,8 +449,8 @@ TaskStatus RadM1::FixRadiation(MeshBlockData<Real>* rc)
                                     rad_inversion_failed(rinvflag(0, kk, jj, ii)) ||
                                     rimplflag(0, kk, jj, ii) ==
                                         static_cast<int>(StatusImplicitStep::failure);
-                                if (!nbad && !(horizon_floor &&
-                                                 inside_horizon(G, kk, jj, ii, Loci::center))) {
+                                if (!nbad && !(horizon_floor && inside_horizon(G, kk, jj,
+                                                                    ii, Loci::center))) {
                                     double w =
                                         1. / (m::abs(l) + m::abs(m) + m::abs(n) + 1);
                                     wsum += w;
@@ -481,7 +480,7 @@ TaskStatus RadM1::FixRadiation(MeshBlockData<Real>* rc)
                     const Real gdet = G.gdet(Loci::center, j, i);
                     Real U_avg[4], P_avg[4];
                     for (int mu = 0; mu < GR_DIM; mu++) U_avg[mu] = sum[mu] / wsum * gdet;
-                                        bool keep = false;
+                    bool keep = false;
                     if (!inv_bad) {
                         const Real Po[4] = {Prad(m_prad.UU_RAD, k, j, i),
                             Prad(m_prad.U1_RAD, k, j, i), Prad(m_prad.U2_RAD, k, j, i),
@@ -492,7 +491,8 @@ TaskStatus RadM1::FixRadiation(MeshBlockData<Real>* rc)
                         const Real e_avg = -U_avg[0];
                         if (e_own > 0. && e_avg > 0.) {
                             if (e_avg > e_own)
-                                for (int mu = 0; mu < GR_DIM; mu++) U_avg[mu] *= e_own / e_avg;
+                                for (int mu = 0; mu < GR_DIM; mu++)
+                                    U_avg[mu] *= e_own / e_avg;
                         } else {
                             keep = true;
                         }
@@ -591,8 +591,8 @@ void RadM1::AddSourceImplicitly(
         const Real w_solve = dt_impl / dt;
         const Real w_hist = (stage == 2) ? std::sqrt(2.0) * dt_full / dt : 0.0;
 
-        const bool horizon_floor = pmb->packages.Get("RadM1")->Param<bool>("horizon_floor");
-
+        const bool horizon_floor =
+            pmb->packages.Get("RadM1")->Param<bool>("horizon_floor");
 
         // Solver parameters, such as iteration limits, tolerances, FD stepsize, etc...
         const Real src_rootfind_eps = params.Get<Real>("src_rootfind_eps");
@@ -1094,22 +1094,28 @@ void RadM1::AddSourceImplicitly(
         // Fluid-frame solver first!  It end up rescuing most cells the PMHD solve leaves,
         // and costs far less than P_rad, which inverts the gas at every residual
         // evaluation
-        // To split FF solver, I, unfortunaly, need to keep track of the states in between the splits
-        // I do this as kokkos views, which are allocated once and reused for every split.  This is a bit of a memory hog, but I don't see a better way to do this.
+        // To split FF solver, I, unfortunaly, need to keep track of the states in between
+        // the splits I do this as kokkos views, which are allocated once and reused for
+        // every split.  This is a bit of a memory hog, but I don't see a better way to do
+        // this.
         Kokkos::View<Real**> ffs(
-            Kokkos::view_alloc(Kokkos::WithoutInitializing, "RadM1_FF_state"), nfall, FF_NSTATE);
+            Kokkos::view_alloc(Kokkos::WithoutInitializing, "RadM1_FF_state"), nfall,
+            FF_NSTATE);
         Kokkos::View<Real**, Kokkos::LayoutRight> ffv(
             Kokkos::view_alloc(Kokkos::WithoutInitializing, "RadM1_FF_saved"), nfall, 24);
-        Kokkos::View<int*> ff_status("RadM1_FF_status", nfall), ff_niter("RadM1_FF_niter", nfall),
-            ff_why("RadM1_FF_why", nfall);
+        Kokkos::View<int*> ff_status("RadM1_FF_status", nfall),
+            ff_niter("RadM1_FF_niter", nfall), ff_why("RadM1_FF_why", nfall);
         Kokkos::View<Real**> ffj(
-            Kokkos::view_alloc(Kokkos::WithoutInitializing, "RadM1_FF_jacobian"), 4 * nfall, 5);
+            Kokkos::view_alloc(Kokkos::WithoutInitializing, "RadM1_FF_jacobian"),
+            4 * nfall, 5);
         Kokkos::View<int*> act(
             Kokkos::view_alloc(Kokkos::WithoutInitializing, "RadM1_FF_active"), nfall);
         Kokkos::View<int*> act_next(
-            Kokkos::view_alloc(Kokkos::WithoutInitializing, "RadM1_FF_active_next"), nfall);
+            Kokkos::view_alloc(Kokkos::WithoutInitializing, "RadM1_FF_active_next"),
+            nfall);
 
-        Kokkos::parallel_for("RadM1_FF_Init", Kokkos::RangePolicy<>(pmb->exec_space, 0, nfall),
+        Kokkos::parallel_for("RadM1_FF_Init",
+            Kokkos::RangePolicy<>(pmb->exec_space, 0, nfall),
             KOKKOS_LAMBDA (const int c)
             {
                 const int idx = todo(c);
@@ -1127,8 +1133,8 @@ void RadM1::AddSourceImplicitly(
 
         int nact = nfall;
         while (nact > 0) {
-            Kokkos::parallel_scan("RadM1_FF_Active",
-                Kokkos::RangePolicy<>(pmb->exec_space, 0, nact),
+            Kokkos::parallel_scan(
+                "RadM1_FF_Active", Kokkos::RangePolicy<>(pmb->exec_space, 0, nact),
                 KOKKOS_LAMBDA(const int t, int& n, const bool final)
                 {
                     const int c = act(t);
@@ -1151,17 +1157,19 @@ void RadM1::AddSourceImplicitly(
                     get_entry(k, j, i, U_entry, P_entry);
                     Real xp[4];
                     for (int n = 0; n < 4; n++) xp[n] = ffs(c, FF_X + n);
-                    xp[m] += (m == 0) ? 1.e-6 * xp[0]
-                                      : 1.e-6 * m::max(1.e-8 / m::sqrt(G.gcov(Loci::center,
-                                                                     j, i, m, m)),
-                                                    m::abs(xp[m]));
+                    xp[m] += (m == 0)
+                                 ? 1.e-6 * xp[0]
+                                 : 1.e-6 * m::max(1.e-8 / m::sqrt(G.gcov(
+                                                              Loci::center, j, i, m, m)),
+                                               m::abs(xp[m]));
                     Real fp[4], ep, emp, rp, Pp[4], Gp;
                     ffj(q, 0) = ff_residual(G, P_init_substep, m_p, k, j, i, dt_impl, eos,
                         rad_opac, U_entry, ffs(c, FF_DRHO), xp, fp, ep, emp, rp, Pp, Gp);
                     for (int n = 0; n < 4; n++) ffj(q, 1 + n) = fp[n];
                 });
 
-            Kokkos::parallel_for("RadM1_FF_Newton", Kokkos::RangePolicy<>(pmb->exec_space, 0, nact),
+            Kokkos::parallel_for("RadM1_FF_Newton",
+                Kokkos::RangePolicy<>(pmb->exec_space, 0, nact),
                 KOKKOS_LAMBDA (const int t)
                 {
                     const int c = act(t), idx = todo(c);
@@ -1172,15 +1180,15 @@ void RadM1::AddSourceImplicitly(
                     for (int n = 0; n < FF_NSTATE; n++) s[n] = ffs(c, n);
                     for (int m = 0; m < 4; m++)
                         for (int n = 0; n < 5; n++) jf[m][n] = ffj(4 * t + m, n);
-                    ff_status(c) = ff_newton(G, P_init_substep, m_p, k, j, i, dt_impl, eos,
-                        src_rootfind_tol, ff_maxiter, rad_opac, U_entry, jf, s, ff_niter(c),
-                        ff_why(c));
+                    ff_status(c) = ff_newton(G, P_init_substep, m_p, k, j, i, dt_impl,
+                        eos, src_rootfind_tol, ff_maxiter, rad_opac, U_entry, jf, s,
+                        ff_niter(c), ff_why(c));
                     for (int n = 0; n < FF_NSTATE; n++) ffs(c, n) = s[n];
-
                 });
         }
 
-        Kokkos::parallel_for("RadM1_FF_Finish", Kokkos::RangePolicy<>(pmb->exec_space, 0, nfall),
+        Kokkos::parallel_for("RadM1_FF_Finish",
+            Kokkos::RangePolicy<>(pmb->exec_space, 0, nfall),
             KOKKOS_LAMBDA (const int c)
             {
                 const int idx = todo(c);
@@ -1189,14 +1197,14 @@ void RadM1::AddSourceImplicitly(
                 const int why = ff_why(c);
                 solver_count(2, k, j, i) = (why > 0) ? -why : ff_niter(c);
 
-
-
                 // On failure the flag stays pending_prad(_starfix) for the P_rad kernel,
                 // unless that fallback is off. Then FF is the last solver, and a failed
                 // solve whose best state reached accept_tol is accepted
                 const bool converged = ff_status(c) == 1;
-                if (converged || ffs(c, FF_ERRBEST) <= (prad_fallback ? 0. : accept_tol)) {
-                    // Exchange exactly the solved change, so the updated gas is the solved state
+                if (converged ||
+                    ffs(c, FF_ERRBEST) <= (prad_fallback ? 0. : accept_tol)) {
+                    // Exchange exactly the solved change, so the updated gas is the
+                    // solved state
                     Real lambda[2], B_P[NVEC] = {0.}, U_entry[8], P_entry[9];
                     fill_eos_lambda(P_init_substep, m_p, k, j, i, lambda);
                     if (m_p.B1 >= 0)
@@ -1204,16 +1212,17 @@ void RadM1::AddSourceImplicitly(
                             B_P[v] = P_init_substep(m_p.B1 + v, k, j, i);
                     get_entry(k, j, i, U_entry, P_entry);
                     Real uvec[NVEC] = {ffs(c, FF_XBEST + 1), ffs(c, FF_XBEST + 2),
-                        ffs(c, FF_XBEST + 3)}, rho_ut, U_mhd[4], dS[5];
-                    GRMHD::p_to_u_mhd(G, ffs(c, FF_RHOBEST), ffs(c, FF_XBEST), uvec, B_P, eos,
-                        lambda, k, j, i, rho_ut, U_mhd);
-                    for (int n = 0; n < 4; n++) dS[n] = -(U_mhd[n] - U_entry[n]) / dt_impl;
+                        ffs(c, FF_XBEST + 3)},
+                         rho_ut, U_mhd[4], dS[5];
+                    GRMHD::p_to_u_mhd(G, ffs(c, FF_RHOBEST), ffs(c, FF_XBEST), uvec, B_P,
+                        eos, lambda, k, j, i, rho_ut, U_mhd);
+                    for (int n = 0; n < 4; n++)
+                        dS[n] = -(U_mhd[n] - U_entry[n]) / dt_impl;
                     dS[4] = ffs(c, FF_GUBEST);
 
                     apply_source(k, j, i, dS,
-                        static_cast<int>(converged ? SIS::ufluid_success : SIS::relaxed_success));
-
-
+                        static_cast<int>(
+                            converged ? SIS::ufluid_success : SIS::relaxed_success));
 
                 } else if (!prad_fallback) {
                     apply_history(k, j, i);

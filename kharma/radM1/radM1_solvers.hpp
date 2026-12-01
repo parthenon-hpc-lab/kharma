@@ -51,7 +51,6 @@ KOKKOS_INLINE_FUNCTION Real compute_y_max(const Real GAMMAMAX)
     const Real d = 4.0 * T - 1.0;
     const Real y = 16.0 * T * (T - 1.0) / (d * d);
     return m::min(y, 0.99999999999999);
-
 }
 
 KOKKOS_INLINE_FUNCTION StatusRadiationInversion u_to_p_rad(const GRCoordinates& G,
@@ -103,7 +102,6 @@ KOKKOS_INLINE_FUNCTION StatusRadiationInversion u_to_p_rad(const GRCoordinates& 
     Real Utilde_sq = Ucov_zamo[1] * Utilde_con[1] + Ucov_zamo[2] * Utilde_con[2] +
                      Ucov_zamo[3] * Utilde_con[3];
 
-
     if (Utilde_sq < 0.0) {
         Utilde_sq = 0.0;
         Utilde_con[1] = 0.0;
@@ -121,11 +119,8 @@ KOKKOS_INLINE_FUNCTION StatusRadiationInversion u_to_p_rad(const GRCoordinates& 
     Real Erf = p_rad * 3.0;
     const Real fac = m::sqrt(gamma_rad_sq) / (4.0 * p_rad * gamma_rad_sq);
 
-
     Real uvec_rad[4] = {0.0, 0.0, 0.0, 0.0};
     for (int mu = 1; mu < 4; ++mu) uvec_rad[mu] = fac * Utilde_con[mu];
-
-
 
     bool failed = (y > y_max) || (y < 0.0) || !m::isfinite(U_dot_eta) ||
                   (U_dot_eta > 0.0) || !m::isfinite(uvec_rad[1]) ||
@@ -252,7 +247,6 @@ KOKKOS_INLINE_FUNCTION void compute_covariant_fourforce(const GRCoordinates& G,
     }
     const Real* ucov = (D != nullptr) ? D->ucov : ucov_mhd;
 
-
     Real Erf = P_rad[0];
     Real ucon_rad[4], ucov_rad[4];
     RadM1::calc_ucon_rad(G, P_rad, j, i, ucon_rad);
@@ -267,7 +261,6 @@ KOKKOS_INLINE_FUNCTION void compute_covariant_fourforce(const GRCoordinates& G,
     for (int mu = 0; mu < 4; ++mu) {
         dS[mu] = (4.0 / 3.0) * Erf * gamma_rel * ucov_rad[mu] -
                  ((1.0 / 3.0) * Erf + E_hat) * ucov[mu];
-
     }
 
     Real Tg = eos.TemperatureFromDensityInternalEnergy(rho, P_mhd[0] / rho);
@@ -809,7 +802,6 @@ KOKKOS_INLINE_FUNCTION int solve_4d_pmhd(const GRCoordinates& G,
             U_mhd_guess[0] = mhd_n[0] * gdet + rho_ut;
             for (int v = 0; v < NVEC; v++) U_mhd_guess[1 + v] = mhd_n[1 + v] * gdet;
 
-
             Real U_rad_guess[4], P_rad_guess[4];
             for (int n = 0; n < 4; n++) {
                 U_rad_guess[n] = U_rad_0[n] - (U_mhd_guess[n] - U_mhd_0[n]);
@@ -971,14 +963,12 @@ KOKKOS_INLINE_FUNCTION bool ff_residual(const GRCoordinates& G,
     for (int n = 1; n < 4; n++) {
         dU[n - 1] = U_mhd[n] - U_entry[n];
         den[n - 1] = m::abs(U_mhd[0]) + m::abs(U_mhd[n]) + m::abs(U_entry[n]);
-
     }
     if (u_to_p_rad(G, U_rad, P_rad, k, j, i) != StatusRadiationInversion::success)
-    return false;
-
+        return false;
 
     compute_covariant_fourforce(G, xx, P_rad, rho, B_P, eos, rad_opac, k, j, i, dS,
-    nullptr, nullptr, nullptr, false, &Dtmp);
+        nullptr, nullptr, nullptr, false, &Dtmp);
     Gu = 0.;
     for (int n = 0; n < 4; n++) {
         dS[n] *= gdet;
@@ -1001,12 +991,12 @@ KOKKOS_INLINE_FUNCTION bool ff_residual(const GRCoordinates& G,
     return m::isfinite(err);
 }
 
-// Slots of the per-cell FF solver state s[FF_NSTATE], kept in a View between kernel launches.
-// ff_init and ff_newton return 1 = converged, 0 = keep iterating, -1 = failed (reason in why).
+// Slots of the per-cell FF solver state s[FF_NSTATE], kept in a View between kernel
+// launches. ff_init and ff_newton return 1 = converged, 0 = keep iterating, -1 = failed
+// (reason in why).
 constexpr int FF_X = 0, FF_F = 4, FF_XBEST = 8, FF_ERR = 12, FF_ERRM = 13, FF_RHO = 14,
               FF_PRAD0 = 15, FF_GU = 16, FF_RHOBEST = 17, FF_GUBEST = 18, FF_ERRBEST = 19,
               FF_ULO = 20, FF_UHI = 21, FF_BISECT = 22, FF_DRHO = 23, FF_NSTATE = 24;
-
 
 KOKKOS_INLINE_FUNCTION int ff_init(const GRCoordinates& G,
     const VariablePack<Real> P_init, const VarMap m_p, const int k, const int j,
@@ -1097,7 +1087,7 @@ KOKKOS_INLINE_FUNCTION int ff_init(const GRCoordinates& G,
             u_hi = xb[0];
         else
             u_lo = xb[0];
-        
+
         if ((fb[0] < 0.) == start_lo) {
             x[0] = xb[0];
             for (int n = 0; n < 4; n++) f[n] = fb[n];
@@ -1122,18 +1112,16 @@ KOKKOS_INLINE_FUNCTION int ff_init(const GRCoordinates& G,
         rho_best = rho;
         Gu_best = Gu;
         err_best = err;
-
     }
     return converged ? 1 : 0;
 }
 
-
-    KOKKOS_INLINE_FUNCTION int ff_newton(const GRCoordinates& G,
+KOKKOS_INLINE_FUNCTION int ff_newton(const GRCoordinates& G,
     const VariablePack<Real> P_init, const VarMap m_p, const int k, const int j,
     const int i, const Real dt, const Microphysics::EOS::EOS& eos,
     const double src_rootfind_tol, const int src_rootfind_maxiter,
-    const RadOpac& rad_opac, const Real U_entry[8], const Real jf[4][5], Real s[FF_NSTATE],
-    int& niter, int& why)
+    const RadOpac& rad_opac, const Real U_entry[8], const Real jf[4][5],
+    Real s[FF_NSTATE], int& niter, int& why)
 {
     Real *x = &s[FF_X], *f = &s[FF_F], *x_best = &s[FF_XBEST];
     Real &err = s[FF_ERR], &errm = s[FF_ERRM], &rho = s[FF_RHO], &P_rad0 = s[FF_PRAD0],
@@ -1180,8 +1168,8 @@ KOKKOS_INLINE_FUNCTION int ff_init(const GRCoordinates& G,
     }
     // The u bracket was found at earlier velocities, and moving them moves the root
     // of f0(u). If Newton leaves the bracket, check that f0 still changes sign across
-    // it at the current velocities, however, if not, rebuild it around u by x10 steps, as at
-    // the start, before deciding to bisect. This has shown some improvements in the
+    // it at the current velocities, however, if not, rebuild it around u by x10 steps, as
+    // at the start, before deciding to bisect. This has shown some improvements in the
     // runs I tested in Aurora.
     if (niter > 1 && !(x[0] + dx[0] > u_lo && x[0] + dx[0] < u_hi)) {
         Real fb[4], eb, emb, rb, Pb[4], Gb;
@@ -1240,8 +1228,8 @@ KOKKOS_INLINE_FUNCTION int ff_init(const GRCoordinates& G,
     bisect = m::abs(fn[0]) > 0.5 * m::abs(f[0]);
     Real relchange = m::abs(xn[0] - x[0]) / x[0];
     for (int m = 1; m < 4; m++)
-        relchange =
-            m::max(relchange, m::abs(xn[m] - x[m]) / m::max(vel_min[m - 1], m::abs(x[m])));
+        relchange = m::max(
+            relchange, m::abs(xn[m] - x[m]) / m::max(vel_min[m - 1], m::abs(x[m])));
     for (int m = 0; m < 4; m++) {
         x[m] = xn[m];
         f[m] = fn[m];
@@ -1252,7 +1240,8 @@ KOKKOS_INLINE_FUNCTION int ff_init(const GRCoordinates& G,
     rho = rhon;
     Gu = Gun;
     // Converged, stagnated with a small residual, or the u bracket has collapsed
-    const bool converged = err <= src_rootfind_tol || (relchange < 1.e-6 && err <= 1.e-5) ||
+    const bool converged = err <= src_rootfind_tol ||
+                           (relchange < 1.e-6 && err <= 1.e-5) ||
                            (u_hi - u_lo <= 1.e-10 * u_hi && errm <= src_rootfind_tol);
     if (converged || err < err_best) {
         for (int n = 0; n < 4; n++) x_best[n] = x[n];

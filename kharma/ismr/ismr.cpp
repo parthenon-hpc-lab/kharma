@@ -61,9 +61,8 @@ std::shared_ptr<KHARMAPackage> ISMR::Initialize(
         {Metadata::Real, Metadata::Cell, Metadata::Derived, Metadata::OneCopy}, s_avg);
     pkg->AddField("ismr.vars_avg", m);
 
-    pkg->AddField("ismr.B3c",
-        Metadata({Metadata::Real, Metadata::Cell, Metadata::Derived, Metadata::OneCopy,
-            Metadata::Restart}));
+    pkg->AddField("ismr.B3c", Metadata({Metadata::Real, Metadata::Cell, Metadata::Derived,
+                                  Metadata::OneCopy, Metadata::Restart}));
 
     // Incompatible with B_FluxCT due to non-local divB, yell
     if (packages->AllPackages().count("B_FluxCT"))

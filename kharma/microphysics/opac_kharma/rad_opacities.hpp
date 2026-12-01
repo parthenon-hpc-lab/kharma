@@ -238,8 +238,8 @@ class RadOpac
         // Klein-Nishina at the photon temperature in place of the table's at T_q
         const Real T_ph = isfinite(Trad) ? m::abs(Trad) : T;
         const Real fac = rho / rho_q *
-                    (1.0 + m::exp(0.86 * m::log(T_q * T_unit / 4.5e8))) /
-                    (1.0 + m::exp(0.86 * m::log(T_ph * T_unit / 4.5e8)));
+                         (1.0 + m::exp(0.86 * m::log(T_q * T_unit / 4.5e8))) /
+                         (1.0 + m::exp(0.86 * m::log(T_ph * T_unit / 4.5e8)));
 
         return fac * sing_opac.RosselandMeanScatteringCoefficient(rho_q, T_q);
     }
@@ -258,9 +258,9 @@ class RadOpac
         Real R_ei, R_ee;
         if (Theta_e <= 1.0) {
             R_ei = 1.0 + 1.76 * m::pow(Theta_e, 1.34);
-            R_ee =
-                1.7 * Theta_e *
-                (1.0 + 1.1 * Theta_e + Theta_e * Theta_e - 1.06 * Theta_e * Theta_e * m::sqrt(Theta_e));
+            R_ee = 1.7 * Theta_e *
+                   (1.0 + 1.1 * Theta_e + Theta_e * Theta_e -
+                       1.06 * Theta_e * Theta_e * m::sqrt(Theta_e));
         } else {
             R_ei = 1.4 * m::sqrt(Theta_e) * (m::log(1.12 * Theta_e + 0.48) + 1.5);
             R_ee = 1.7 * m::sqrt(Theta_e) * 1.46 * (1.28 + m::log(1.12 * Theta_e));
@@ -268,9 +268,10 @@ class RadOpac
 
         const Real zeta = m::min(m::max(Trad_cgs / Tg_cgs, 1.0e-5), 1.0e5);
         const Real a = 0.532, b = 3.14, c = 4.52;
-        const Real kappa_ei_cgs = 1.2e24 * 1.0 / (Tg_cgs * Tg_cgs * Tg_cgs * m::sqrt(Tg_cgs)) * rho_cgs * rho_cgs *
-                                  (1.0 + X) * (1.0 - Z) * R_ei * a * m::pow(zeta, -b) *
-                                  m::log(1.0 + c * zeta);
+        const Real kappa_ei_cgs = 1.2e24 * 1.0 /
+                                  (Tg_cgs * Tg_cgs * Tg_cgs * m::sqrt(Tg_cgs)) * rho_cgs *
+                                  rho_cgs * (1.0 + X) * (1.0 - Z) * R_ei * a *
+                                  m::pow(zeta, -b) * m::log(1.0 + c * zeta);
         const Real kappa_ee_cgs =
             kappa_ei_cgs * (1.0 + X) / (2.0 * (1.0 - Z)) * R_ee / R_ei;
 

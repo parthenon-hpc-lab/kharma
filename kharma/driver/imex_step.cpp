@@ -527,11 +527,9 @@ TaskCollection KHARMADriver::MakeImExTaskCollection(BlockList_t& blocks, int sta
                 t_heat_electrons, Entropy::MeshUpdateEntropy, md_sub_step_final.get());
         }
 
-    
         // Make sure *all* conserved vars are synchronized at step end
         auto t_ptou = tl.AddTask(t_entropy, Flux::MeshPtoU, md_sub_step_final.get(),
-              IndexDomain::entire, false);
-
+            IndexDomain::entire, false);
 
         auto t_step_done = t_ptou;
 
