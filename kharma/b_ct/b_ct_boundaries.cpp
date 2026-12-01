@@ -573,6 +573,25 @@ TaskStatus B_CT::DerefinePoles(MeshData<Real>* md)
                         }
                     });
 
+                auto B3c = rc->PackVariables(std::vector<std::string>{"ismr.B3c"});
+                pmb->par_for("B_CT_derefine_poles_B3c", bCC.ks, bCC.ke, j_p.s, j_p.e,
+                    bCC.is, bCC.ie,
+                    KOKKOS_LAMBDA(const int& k, const int& j, const int& i)
+                    {
+                        const int current_lv = ((binner) ? jps - j : j - jps);
+                        const int coarse_cell_len = 2 * m::pow(2, current_lv);
+                        const int j_c = j + ((binner) ? 0 : -1);
+                        const int k_fine = (k - ng) % coarse_cell_len;
+                        const int k_start = k - k_fine;
+                        Real b3 = 0.;
+                        for (int kt = 0; kt < coarse_cell_len; ++kt)
+                            b3 += 0.5 *
+                                  (B_Uf(F3, 0, k_start + kt, j_c, i) +
+                                      B_Uf(F3, 0, k_start + kt + 1, j_c, i)) /
+                                  G.gdet(Loci::face3, j_c, i);
+                        B3c(0, k, j_c, i) = b3 / coarse_cell_len;
+                    });
+
                 // F1 write
                 pmb->par_for("B_CT_derefine_poles_F1", bCC.ks, bCC.ke, j_p.s, j_p.e,
                     bF1.is, bF1.ie,

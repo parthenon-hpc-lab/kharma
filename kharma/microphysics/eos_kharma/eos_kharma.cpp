@@ -37,7 +37,7 @@ parthenon::constants::PhysicalConstants<parthenon::constants::CGS> pc;
 
 using names_t = std::vector<std::string>;
 const names_t valid_eos_names = {IdealGas::EosType()
-#ifdef SPINER_USE_HDF
+#if defined(SPINER_USE_HDF) && defined(KHARMA_TABULATED_EOS)
                                      ,
     StellarCollapse::EosType()
 #endif
@@ -126,7 +126,7 @@ std::shared_ptr<KHARMAPackage> Initialize(
         ye_max = 1.0;
         h_min = 1.0; // is this the right guess for an ideal gas case?
 
-#ifdef SPINER_USE_HDF
+#if defined(SPINER_USE_HDF) && defined(KHARMA_TABULATED_EOS)
     } else if (eos_type == StellarCollapse::EosType()) {
         // We request that Ye and temperature exist, but do not provide them.
         Metadata m = Metadata({Metadata::Cell, Metadata::Intensive, Metadata::Derived,

@@ -24,7 +24,7 @@
 #include <singularity-eos/eos/eos_variant.hpp>
 #include <singularity-eos/eos/modifiers/eos_unitsystem.hpp>
 
-#ifdef SPINER_USE_HDF
+#if defined(SPINER_USE_HDF) && defined(KHARMA_TABULATED_EOS)
 #include <singularity-eos/eos/eos_stellar_collapse.hpp>
 #endif
 
@@ -39,7 +39,7 @@ namespace EOS
 
 using EOS = singularity::Variant<singularity::UnitSystem<singularity::IdealGas>,
     singularity::IdealGas
-#ifdef SPINER_USE_HDF
+#if defined(SPINER_USE_HDF) && defined(KHARMA_TABULATED_EOS)
     ,
     singularity::UnitSystem<singularity::StellarCollapse>, singularity::StellarCollapse
 #endif // SPINER_USE_HDF

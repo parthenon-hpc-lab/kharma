@@ -129,6 +129,8 @@ inline TaskStatus GetFlux(MeshData<Real>* md)
     // Opacity model, to compute the opacity of each face state for its signal speeds
     const RadM1::RadOpac rad_opac =
         (use_rad) ? RadM1::GetRadOpac(packages) : RadM1::RadOpac();
+    const auto& pflag_all =
+        (use_rad) ? md->PackVariables(std::vector<std::string>{"pflag"}) : cmax;
 
     const auto& P_all = md->PackVariables(
         std::vector<MetadataFlag>{Metadata::GetUserFlag("Primitive"), Metadata::Cell},
@@ -205,6 +207,16 @@ inline TaskStatus GetFlux(MeshData<Real>* md)
                     Pr_all(bl, p, k, j, i), Pl_all(bl, p, k, j + 1, i));
             });
     } else if (dir == 3 && use_ismr) {
+        // ISMR rows exist only next to a physical X2 boundary (bit 0 inner, bit 1 outer)
+        Kokkos::View<int*> ismr_pole("ismr_pole", block.e + 1);
+        auto ismr_pole_h = Kokkos::create_mirror_view(ismr_pole);
+        for (int bl = block.s; bl <= block.e; bl++) {
+            auto pmb = md->GetBlockData(bl)->GetBlockPointer();
+            ismr_pole_h(bl) =
+                (KBoundaries::IsPhysicalBoundary(pmb, BoundaryFace::inner_x2) ? 1 : 0) +
+                (KBoundaries::IsPhysicalBoundary(pmb, BoundaryFace::outer_x2) ? 2 : 0);
+        }
+        Kokkos::deep_copy(ismr_pole, ismr_pole_h);
         pmb0->par_for("calc_flux_recon", block.s, block.e, 0, P_all.GetDim(4) - 1, bc.ks,
             bc.ke, bc.js, bc.je, bc.is, bc.ie,
             KOKKOS_LAMBDA(const int& bl,
@@ -214,7 +226,8 @@ inline TaskStatus GetFlux(MeshData<Real>* md)
                         const int& i)
             {
                 const auto& G = U_all.GetCoords(bl);
-                if (j < ng_plus_nlevels || j > P_all.GetDim(2) - 1 - ng_plus_nlevels) {
+                if (((ismr_pole(bl) & 1) && j < ng_plus_nlevels) ||
+                    ((ismr_pole(bl) & 2) && j > P_all.GetDim(2) - 1 - ng_plus_nlevels)) {
                     KReconstruction::reconstruct<RType::linear_mc>(
                         P_all(bl, p, k - 2, j, i), P_all(bl, p, k - 1, j, i),
                         P_all(bl, p, k, j, i), P_all(bl, p, k + 1, j, i),
@@ -395,11 +408,13 @@ inline TaskStatus GetFlux(MeshData<Real>* md)
             // characteristic speeds.
             if (use_rad) {
                 Real cmaxL_rad, cminL_rad;
-                // No optical-depth reduction at faces inside the horizon
-                const Real kap_l = RadM1::inside_horizon(G, k, j, i, loc)
-                                       ? 0.
-                                       : RadM1::calc_kappa_tot(G, Pl_all(bl), m_p, Dtmp,
-                                             eos, rad_opac, k, j, i, loc);
+                const bool thin = RadM1::inside_horizon(G, k, j, i, loc) ||
+                                  static_cast<int>(pflag_all(bl, 0, k, j, i)) > 0 ||
+                                  static_cast<int>(pflag_all(bl, 0, k - (dir == 3),
+                                      j - (dir == 2), i - (dir == 1))) > 0;
+                const Real kap_l = thin ? 0.
+                                        : RadM1::calc_kappa_tot(G, Pl_all(bl), m_p, Dtmp,
+                                              eos, rad_opac, k, j, i, loc);
                 Flux::vchar_rad(
                     G, Pl_all(bl), m_p, kap_l, k, j, i, loc, dir, cmaxL_rad, cminL_rad);
                 cmax_rad(bl, dir - 1, k, j, i) = m::max(0., cmaxL_rad);
@@ -439,10 +454,15 @@ inline TaskStatus GetFlux(MeshData<Real>* md)
             // speeds.
             if (use_rad) {
                 Real cmaxR_rad, cminR_rad;
-                const Real kap_r = RadM1::inside_horizon(G, k, j, i, loc)
-                                       ? 0.
-                                       : RadM1::calc_kappa_tot(G, Pr_all(bl), m_p, Dtmp,
-                                             eos, rad_opac, k, j, i, loc);
+                // If this is a thin cell, don't calculate the opacity, just set it to
+                // zero.  This is because the
+                const bool thin = RadM1::inside_horizon(G, k, j, i, loc) ||
+                                  static_cast<int>(pflag_all(bl, 0, k, j, i)) > 0 ||
+                                  static_cast<int>(pflag_all(bl, 0, k - (dir == 3),
+                                      j - (dir == 2), i - (dir == 1))) > 0;
+                const Real kap_r = thin ? 0.
+                                        : RadM1::calc_kappa_tot(G, Pr_all(bl), m_p, Dtmp,
+                                              eos, rad_opac, k, j, i, loc);
                 Flux::vchar_rad(
                     G, Pr_all(bl), m_p, kap_r, k, j, i, loc, dir, cmaxR_rad, cminR_rad);
                 cmax_rad(bl, dir - 1, k, j, i) =

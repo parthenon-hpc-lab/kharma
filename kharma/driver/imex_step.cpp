@@ -527,15 +527,8 @@ TaskCollection KHARMADriver::MakeImExTaskCollection(BlockList_t& blocks, int sta
                 t_heat_electrons, Entropy::MeshUpdateEntropy, md_sub_step_final.get());
         }
 
-        auto t_derefinep = t_entropy;
-        if (use_ismr) {
-            t_derefinep =
-                tl.AddTask(t_entropy, ISMR::DerefinePoles, md_sub_step_final.get(),
-                    std::vector<MetadataFlag>{Metadata::GetUserFlag("Primitive")});
-        }
-
         // Make sure *all* conserved vars are synchronized at step end
-        auto t_ptou = tl.AddTask(t_derefinep, Flux::MeshPtoU, md_sub_step_final.get(),
+        auto t_ptou = tl.AddTask(t_entropy, Flux::MeshPtoU, md_sub_step_final.get(),
             IndexDomain::entire, false);
 
         auto t_step_done = t_ptou;
