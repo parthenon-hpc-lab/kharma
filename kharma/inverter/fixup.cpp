@@ -178,6 +178,8 @@ TaskStatus Inverter::Backstop(MeshBlockData<Real>* rc)
     const bool backstop_recover_vel = pars.Get<bool>("backstop_recover_vel");
     const bool backstop_recover_u = pars.Get<bool>("backstop_recover_u");
     const int iter_max = pars.Get<int>("backstop_iter_max");
+    const int stuck_n = pars.Get<int>("backstop_stuck_n");
+
 
     const auto& eos_params = pmb->packages.Get("eos")->AllParams();
     auto eos = eos_params.Get<Microphysics::EOS::EOS>("d.EOS");
@@ -190,6 +192,8 @@ TaskStatus Inverter::Backstop(MeshBlockData<Real>* rc)
     // Get flags
     GridScalar fflag = rc->Get("fflag").data;
     GridScalar pflag = rc->Get("pflag").data;
+    GridScalar fail_count = rc->Get("fail_count").data;
+
 
     // We need the full packs of prims/cons in order to fix internal energy
     // Pack new variables
@@ -214,6 +218,12 @@ TaskStatus Inverter::Backstop(MeshBlockData<Real>* rc)
         {
             // Preserve/append floor flag
             int fflagl = fflag(0, k, j, i);
+            // Update failure count
+            const int nfail =
+                failed(pflag(k, j, i)) ? static_cast<int>(fail_count(k, j, i)) + 1 : 0;
+            fail_count(k, j, i) = nfail;
+            const bool stuck = stuck_n > 0 && nfail >= stuck_n;
+
 
             // If the solve failed, because we reconstructed a
             // negative or zero internal energy (even after floors!)
@@ -256,7 +266,8 @@ TaskStatus Inverter::Backstop(MeshBlockData<Real>* rc)
                 // just bump it to that and kill all kinetic energy
                 // Also use this if v=0.
                 if ((Trest[0] - U(m_u.UU, k, j, i)) / U(m_u.UU, k, j, i) > -tol ||
-                    !(W > 1.0) || (!backstop_recover_vel && !backstop_recover_u)) {
+                    !(W > 1.0) || (!backstop_recover_vel && !backstop_recover_u) ||
+                    stuck) {
                     // W = 1
                     P(m_p.RHO, k, j, i) = D;
                     P(m_p.UU, k, j, i) = umin;
