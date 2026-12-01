@@ -47,21 +47,11 @@ namespace RadM1
 
 KOKKOS_INLINE_FUNCTION Real compute_y_max(const Real GAMMAMAX)
 {
-    const Real target = GAMMAMAX * GAMMAMAX;
-    Real y_old = 0.9998;
-    Real E_old =
-        target - (2.0 - y_old + m::sqrt(4.0 - 3.0 * y_old)) / (4.0 - 4.0 * y_old);
-    for (int n = 0; n < 40; ++n) {
-        Real dEdy = (0.375 * y_old - 0.25 * m::sqrt(4.0 - 3.0 * y_old) - 0.625) /
-                    (m::sqrt(4.0 - 3.0 * y_old) * (1.0 - y_old) * (1.0 - y_old));
-        Real y_new = m::min(y_old - E_old / dEdy, 0.99999999999999);
-        Real E_new =
-            target - (2.0 - y_new + m::sqrt(4.0 - 3.0 * y_new)) / (4.0 - 4.0 * y_new);
-        y_old = y_new;
-        if (m::abs(E_new) / target <= 1.e-9) break;
-        E_old = E_new;
-    }
-    return y_old;
+    const Real T = GAMMAMAX * GAMMAMAX;
+    const Real d = 4.0 * T - 1.0;
+    const Real y = 16.0 * T * (T - 1.0) / (d * d);
+    return m::min(y, 0.99999999999999);
+
 }
 
 KOKKOS_INLINE_FUNCTION StatusRadiationInversion u_to_p_rad(const GRCoordinates& G,
@@ -83,7 +73,8 @@ KOKKOS_INLINE_FUNCTION StatusRadiationInversion u_to_p_rad(const GRCoordinates& 
     Real alpha = m::sqrt(-1.0 / gcon_tt);
 
     Real Ucov_zamo[4];
-    for (int mu = 0; mu < 4; ++mu) Ucov_zamo[mu] = alpha * U_rad[mu] / gdet;
+    const Real ag = alpha / gdet;
+    for (int mu = 0; mu < 4; ++mu) Ucov_zamo[mu] = ag * U_rad[mu];
 
     if (!m::isfinite(Ucov_zamo[0]) || !m::isfinite(Ucov_zamo[1]) ||
         !m::isfinite(Ucov_zamo[2]) || !m::isfinite(Ucov_zamo[3])) {
@@ -109,11 +100,9 @@ KOKKOS_INLINE_FUNCTION StatusRadiationInversion u_to_p_rad(const GRCoordinates& 
     for (int mu = 1; mu < 4; ++mu)
         Utilde_con[mu] = Ucon_zamo[mu] + eta_con[mu] * U_dot_eta;
 
-    Real Utilde_sq = 0.0;
-    for (int mu = 1; mu < 4; ++mu)
-        for (int nu = 1; nu < 4; ++nu)
-            Utilde_sq +=
-                G.gcov(Loci::center, j, i, mu, nu) * Utilde_con[mu] * Utilde_con[nu];
+    Real Utilde_sq = Ucov_zamo[1] * Utilde_con[1] + Ucov_zamo[2] * Utilde_con[2] +
+                     Ucov_zamo[3] * Utilde_con[3];
+
 
     if (Utilde_sq < 0.0) {
         Utilde_sq = 0.0;
@@ -130,11 +119,13 @@ KOKKOS_INLINE_FUNCTION StatusRadiationInversion u_to_p_rad(const GRCoordinates& 
 
     Real p_rad = -U_dot_eta / (4.0 * gamma_rad_sq - 1.0);
     Real Erf = p_rad * 3.0;
+    const Real fac = m::sqrt(gamma_rad_sq) / (4.0 * p_rad * gamma_rad_sq);
+
 
     Real uvec_rad[4] = {0.0, 0.0, 0.0, 0.0};
-    for (int mu = 1; mu < 4; ++mu)
-        uvec_rad[mu] =
-            m::sqrt(gamma_rad_sq) * Utilde_con[mu] / (4.0 * p_rad * gamma_rad_sq);
+    for (int mu = 1; mu < 4; ++mu) uvec_rad[mu] = fac * Utilde_con[mu];
+
+
 
     bool failed = (y > y_max) || (y < 0.0) || !m::isfinite(U_dot_eta) ||
                   (U_dot_eta > 0.0) || !m::isfinite(uvec_rad[1]) ||
@@ -241,7 +232,7 @@ KOKKOS_INLINE_FUNCTION void compute_covariant_fourforce(const GRCoordinates& G,
     const Real P_mhd[4], const Real P_rad[4], const Real rho, const Real B_P[NVEC],
     const Microphysics::EOS::EOS& eos, const RadOpac& rad_opac, const int k, const int j,
     const int i, Real dS[4], Real* kappa_tot_out = nullptr, Real* coupling_out = nullptr,
-    Real kap[3] = nullptr, const bool kap_frozen = false)
+    Real kap[3] = nullptr, const bool kap_frozen = false, const FourVectors* D = nullptr)
 {
 
     if (static_cast<RadM1::OpacityType>(rad_opac.opacity_type) ==
@@ -253,25 +244,30 @@ KOKKOS_INLINE_FUNCTION void compute_covariant_fourforce(const GRCoordinates& G,
         return;
     }
 
-    Real uvec_mhd[3] = {P_mhd[1], P_mhd[2], P_mhd[3]};
     Real ucon_mhd[4], ucov_mhd[4];
-    GRMHD::calc_ucon(G, uvec_mhd, k, j, i, Loci::center, ucon_mhd);
-    G.lower(ucon_mhd, ucov_mhd, k, j, i, Loci::center);
+    if (D == nullptr) {
+        Real uvec_mhd[3] = {P_mhd[1], P_mhd[2], P_mhd[3]};
+        GRMHD::calc_ucon(G, uvec_mhd, k, j, i, Loci::center, ucon_mhd);
+        G.lower(ucon_mhd, ucov_mhd, k, j, i, Loci::center);
+    }
+    const Real* ucov = (D != nullptr) ? D->ucov : ucov_mhd;
+
 
     Real Erf = P_rad[0];
     Real ucon_rad[4], ucov_rad[4];
     RadM1::calc_ucon_rad(G, P_rad, j, i, ucon_rad);
     G.lower(ucon_rad, ucov_rad, k, j, i, Loci::center);
 
-    Real gamma_rel = -(ucon_rad[0] * ucov_mhd[0] + ucon_rad[1] * ucov_mhd[1] +
-                       ucon_rad[2] * ucov_mhd[2] + ucon_rad[3] * ucov_mhd[3]);
+    Real gamma_rel = -(ucon_rad[0] * ucov[0] + ucon_rad[1] * ucov[1] +
+                       ucon_rad[2] * ucov[2] + ucon_rad[3] * ucov[3]);
+
     gamma_rel = m::max(gamma_rel, 1.0);
 
     Real E_hat = Erf * ((4.0 / 3.0) * gamma_rel * gamma_rel - (1.0 / 3.0));
-    Real F_hat_cov[4];
     for (int mu = 0; mu < 4; ++mu) {
-        F_hat_cov[mu] = (4.0 / 3.0) * Erf * gamma_rel * ucov_rad[mu] -
-                        ((1.0 / 3.0) * Erf + E_hat) * ucov_mhd[mu];
+        dS[mu] = (4.0 / 3.0) * Erf * gamma_rel * ucov_rad[mu] -
+                 ((1.0 / 3.0) * Erf + E_hat) * ucov[mu];
+
     }
 
     Real Tg = eos.TemperatureFromDensityInternalEnergy(rho, P_mhd[0] / rho);
@@ -285,14 +281,19 @@ KOKKOS_INLINE_FUNCTION void compute_covariant_fourforce(const GRCoordinates& G,
         kappa_sc = kap[2];
     } else {
         // b^2 and Trad only enter through the opacities
-        Real bcon[4] = {0., 0., 0., 0.};
-        Real bcov[4] = {0., 0., 0., 0.};
-        VLOOP
-            bcon[0] += B_P[v] * ucov_mhd[v + 1];
-        VLOOP
-            bcon[v + 1] = (B_P[v] + bcon[0] * ucon_mhd[v + 1]) / ucon_mhd[0];
-        G.lower(bcon, bcov, k, j, i, Loci::center);
-        bsq = dot(bcov, bcon);
+        if (D != nullptr) {
+            bsq = dot(D->bcov, D->bcon);
+        } else {
+            Real bcon[4] = {0., 0., 0., 0.};
+            Real bcov[4] = {0., 0., 0., 0.};
+            VLOOP
+                bcon[0] += B_P[v] * ucov_mhd[v + 1];
+            VLOOP
+                bcon[v + 1] = (B_P[v] + bcon[0] * ucon_mhd[v + 1]) / ucon_mhd[0];
+            G.lower(bcon, bcov, k, j, i, Loci::center);
+            bsq = dot(bcov, bcon);
+        }
+
         const Real Trad = rad_opac.Trad(E_hat, rho, bsq);
         rad_opac.kappa_a_rad_gas(rho, Tg, bsq, Trad, kappa_abs_rad, kappa_emit_gas);
         kappa_sc = RadM1::calc_kscattering(rho, Tg, Trad, bsq, rad_opac);
@@ -307,10 +308,7 @@ KOKKOS_INLINE_FUNCTION void compute_covariant_fourforce(const GRCoordinates& G,
     Real kappa_tot = kappa_abs_rad + kappa_sc;
 
     Real coupling_term = kappa_emit_gas * JBB_val - kappa_abs_rad * E_hat;
-    dS[0] = coupling_term * ucov_mhd[0] - kappa_tot * F_hat_cov[0];
-    dS[1] = coupling_term * ucov_mhd[1] - kappa_tot * F_hat_cov[1];
-    dS[2] = coupling_term * ucov_mhd[2] - kappa_tot * F_hat_cov[2];
-    dS[3] = coupling_term * ucov_mhd[3] - kappa_tot * F_hat_cov[3];
+    for (int mu = 0; mu < 4; ++mu) dS[mu] = coupling_term * ucov[mu] - kappa_tot * dS[mu];
     if (kappa_tot_out != nullptr)
         *kappa_tot_out = kappa_sc + m::max(kappa_abs_rad, kappa_emit_gas);
     if (coupling_out != nullptr) *coupling_out = coupling_term;
@@ -727,10 +725,18 @@ KOKKOS_INLINE_FUNCTION int solve_4d_pmhd(const GRCoordinates& G,
                 uvec[0] = P_mhd_p[1];
                 uvec[1] = P_mhd_p[2];
                 uvec[2] = P_mhd_p[3];
-                const Real rho_p = rho_from_D(G, D_rho, uvec, k, j, i);
-                Real rho_ut, U_mhd_p[4], U_rad_p[4], P_rad_p[4], dS_p[4];
-                GRMHD::p_to_u_mhd(G, rho_p, P_mhd_p[0], uvec, B_P, eos, lambda, k, j, i,
-                    rho_ut, U_mhd_p, Loci::center);
+
+                FourVectors Dp;
+                GRMHD::calc_4vecs(G, uvec, B_P, k, j, i, Loci::center, Dp);
+                const Real rho_p = D_rho / Dp.ucon[0];
+                const Real pg_p = eos.PressureFromDensityInternalEnergy(
+                    rho_p, P_mhd_p[0] / rho_p, lambda);
+                const Real rho_ut = rho_p * Dp.ucon[0] * gdet;
+                Real mhd_p[GR_DIM], U_mhd_p[4], U_rad_p[4], P_rad_p[4], dS_p[4];
+                GRMHD::calc_tensor(rho_p, P_mhd_p[0], pg_p, Dp, 0, mhd_p);
+                U_mhd_p[0] = mhd_p[0] * gdet + rho_ut;
+                for (int v = 0; v < NVEC; v++) U_mhd_p[1 + v] = mhd_p[1 + v] * gdet;
+
                 // Conservation law: Delta U_rad = - Delta U_mhd
                 for (int n = 0; n < 4; n++)
                     U_rad_p[n] = U_rad_0[n] - (U_mhd_p[n] - U_mhd_0[n]);
@@ -744,7 +750,8 @@ KOKKOS_INLINE_FUNCTION int solve_4d_pmhd(const GRCoordinates& G,
                 // failure.
                 if (!ok) continue;
                 compute_covariant_fourforce(G, P_mhd_p, P_rad_p, rho_p, B_P, eos,
-                    rad_opac, k, j, i, dS_p, nullptr, nullptr, kap_guess, true);
+                    rad_opac, k, j, i, dS_p, nullptr, nullptr, kap_guess, true, &Dp);
+
                 for (int n = 0; n < 4; n++)
                     jac[n][m] =
                         (U_mhd_p[n] - U_mhd_0[n] + dt * gdet * dS_p[n] - resid[n]) /
@@ -791,10 +798,17 @@ KOKKOS_INLINE_FUNCTION int solve_4d_pmhd(const GRCoordinates& G,
             uvec[0] = P_mhd_guess[1];
             uvec[1] = P_mhd_guess[2];
             uvec[2] = P_mhd_guess[3];
-            const Real rho_iter_next = rho_from_D(G, D_rho, uvec, k, j, i);
-            Real rho_ut;
-            GRMHD::p_to_u_mhd(G, rho_iter_next, P_mhd_guess[0], uvec, B_P, eos, lambda, k,
-                j, i, rho_ut, U_mhd_guess, Loci::center);
+            FourVectors Dn;
+            GRMHD::calc_4vecs(G, uvec, B_P, k, j, i, Loci::center, Dn);
+            const Real rho_iter_next = D_rho / Dn.ucon[0];
+            const Real pg_n = eos.PressureFromDensityInternalEnergy(
+                rho_iter_next, P_mhd_guess[0] / rho_iter_next, lambda);
+            const Real rho_ut = rho_iter_next * Dn.ucon[0] * gdet;
+            Real mhd_n[GR_DIM];
+            GRMHD::calc_tensor(rho_iter_next, P_mhd_guess[0], pg_n, Dn, 0, mhd_n);
+            U_mhd_guess[0] = mhd_n[0] * gdet + rho_ut;
+            for (int v = 0; v < NVEC; v++) U_mhd_guess[1 + v] = mhd_n[1 + v] * gdet;
+
 
             Real U_rad_guess[4], P_rad_guess[4];
             for (int n = 0; n < 4; n++) {
@@ -811,7 +825,9 @@ KOKKOS_INLINE_FUNCTION int solve_4d_pmhd(const GRCoordinates& G,
                 continue;
             }
             compute_covariant_fourforce(G, P_mhd_guess, P_rad_guess, rho_iter_next, B_P,
-                eos, rad_opac, k, j, i, dS_guess, nullptr, nullptr, kap_guess);
+                eos, rad_opac, k, j, i, dS_guess, nullptr, nullptr, kap_guess, false,
+                &Dn);
+
             for (int n = 0; n < 4; n++) dS_guess[n] = gdet * dS_guess[n];
 
             E_rad_guess = P_rad_guess[0];
