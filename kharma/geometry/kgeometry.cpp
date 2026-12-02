@@ -52,6 +52,9 @@ std::shared_ptr<KHARMAPackage> KGeometry::Initialize(
 
     // Compare fields against GRCoordinates caches after every fill
     params.Add("verify", pin->GetOrAddBoolean("kgeometry", "verify", false));
+    const bool excise_polar_flux =
+        pin->GetOrAddBoolean("boundaries", "excise_polar_flux", false);
+    params.Add("excise_polar_flux", excise_polar_flux);
 
 #if !FAST_CARTESIAN
     // Geometry cache size per block, computed exactly as in the GRCoordinates
@@ -74,14 +77,23 @@ std::shared_ptr<KHARMAPackage> KGeometry::Initialize(
     // Not Restart: they are refilled at every structural event.
     const std::vector<MetadataFlag> flags = {Metadata::Derived, Metadata::OneCopy};
     // Shapes are {i, j, k, components}, i fastest.  Faces/corners need the extra +1.
-    const int nmetric = NLOC * GR_DIM * GR_DIM;
+    const int nmetric = NTE_GEOM * GR_DIM * GR_DIM; 
     const int nconn = GR_DIM * GR_DIM * GR_DIM;
     pkg->AddField<kg::gcov>(Metadata(flags, std::vector<int>{n1 + 1, n2 + 1, 1, nmetric}));
     pkg->AddField<kg::gcon>(Metadata(flags, std::vector<int>{n1 + 1, n2 + 1, 1, nmetric}));
-    pkg->AddField<kg::gdet>(Metadata(flags, std::vector<int>{n1 + 1, n2 + 1, 1, NLOC}));
+    pkg->AddField<kg::gdet>(Metadata(flags, std::vector<int>{n1 + 1, n2 + 1, 1, NTE_GEOM}));
     // Connections exist only at cell centers, as in GRCoordinates
     pkg->AddField<kg::conn>(Metadata(flags, std::vector<int>{n1, n2, 1, nconn}));
     pkg->AddField<kg::gdet_conn>(Metadata(flags, std::vector<int>{n1, n2, 1, nconn}));
+    // Polar half-cells, only when the excision that reads them is on.
+    // One row per half (see PolarHalf), so j has extent 1.  i is n1 + 1 like the main
+    // fields, because fill_point visits i = n1.
+    if (excise_polar_flux) {
+        const int nhalf_metric = NHALF * GR_DIM * GR_DIM;
+        pkg->AddField<kg::gcov_half>(Metadata(flags, std::vector<int>{n1 + 1, 1, 1, nhalf_metric}));
+        pkg->AddField<kg::gcon_half>(Metadata(flags, std::vector<int>{n1 + 1, 1, 1, nhalf_metric}));
+        pkg->AddField<kg::gdet_half>(Metadata(flags, std::vector<int>{n1 + 1, 1, 1, NHALF}));
+    }
 #endif
 
     return pkg;
@@ -91,8 +103,22 @@ std::shared_ptr<KHARMAPackage> KGeometry::Initialize(
 static KGeometry::FieldOut GetFieldOut(MeshBlockData<Real>* rc)
 {
     using namespace KGeometry;
-    static auto desc = parthenon::MakePackDescriptor<kg::gcov, kg::gcon, kg::gdet, kg::conn, kg::gdet_conn>(rc);
-    return FieldOut{desc.GetPack(rc)};
+    const auto& params = rc->GetBlockPointer()->packages.Get("KGeometry")->AllParams();
+    static auto desc =
+        parthenon::MakePackDescriptor<kg::gcov, kg::gcon, kg::gdet, kg::conn, kg::gdet_conn>(rc);
+
+    FieldOut out;
+    out.pack = desc.GetPack(rc);
+    const int n2 = params.Get<int>("n2");
+    out.js = (n2 > 1) ? Globals::nghost : 0;
+    out.je = (n2 > 1) ? n2 - Globals::nghost - 1 : 0;
+    if (params.Get<bool>("excise_polar_flux")) {
+        static auto hdesc =
+            parthenon::MakePackDescriptor<kg::gcov_half, kg::gcon_half, kg::gdet_half>(rc);
+        out.half = hdesc.GetPack(rc);
+        out.have_half = true;
+    }
+    return out;
 }
 
 void KGeometry::SetGeometryBlock(MeshBlock* pmb, ParameterInput* pin)
@@ -158,6 +184,7 @@ void KGeometry::VerifyBlock(MeshBlockData<Real>* rc)
         {
             for (int iloc = 0; iloc < NLOC; iloc++) {
                 const Loci loc = (Loci)iloc;
+                if (!f.has(loc, j)) continue;
                 if (!same(f.gdet(loc, j, i), G.gdet_direct(loc, j, i))) lbad++;
                 DLOOP2 {
                     if (!same(f.gcov(loc, j, i, mu, nu), G.gcov_direct(loc, j, i, mu, nu)))

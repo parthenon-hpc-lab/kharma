@@ -44,7 +44,7 @@
  * Source: any object with coord(k, j, i, loc, X) and .coords (a CoordinateEmbedding);
  *         for now, the block's GRCoordinates.
  * Out:    any object with Real& accessors gcov(loc,j,i,mu,nu), gcon(loc,j,i,mu,nu),
- *         gdet(loc,j,i), conn(j,i,mu,nu,lam), gdet_conn(j,i,mu,nu,lam).
+ *         gdet(loc,j,i), conn(j,i,mu,nu,lam), gdet_conn(j,i,mu,nu,lam), has(loc, j).
  */
 namespace GeomFill
 {
@@ -60,6 +60,7 @@ KOKKOS_INLINE_FUNCTION void fill_point(const Source& G, const int connection_ave
     // every remesh, and the averages below accumulate with +=
     for (int iloc = 0; iloc < NLOC; iloc++) {
         const Loci loc = (Loci)iloc;
+        if (!out.has(loc, j)) continue;
         out.gdet(loc, j, i) = 0.;
         DLOOP2 {
             out.gcov(loc, j, i, mu, nu) = 0.;
@@ -77,6 +78,7 @@ KOKKOS_INLINE_FUNCTION void fill_point(const Source& G, const int connection_ave
     // this highlights what's actually going on.
     for (int iloc = 0; iloc < NLOC; iloc++) {
         Loci loc = (Loci)iloc;
+        if (!out.has(loc, j)) continue;
         // radius of points to sample, floor(npoints/2)
         const int radius = connection_average_points / 2;
         const int diameter = connection_average_points;
@@ -212,6 +214,7 @@ struct CacheOut {
     GeomTensor2 gcov_, gcon_;
     GeomScalar gdet_;
     GeomTensor3 conn_, gdet_conn_;
+    KOKKOS_FORCEINLINE_FUNCTION bool has(const Loci, const int) const{return true;}
     KOKKOS_FORCEINLINE_FUNCTION Real& gcov(const Loci loc, const int j, const int i,
         const int mu, const int nu) const { return gcov_(loc, j, i, mu, nu); }
     KOKKOS_FORCEINLINE_FUNCTION Real& gcon(const Loci loc, const int j, const int i,
