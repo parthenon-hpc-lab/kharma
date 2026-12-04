@@ -1,9 +1,9 @@
 #!/bin/bash
 #
 # KGeometry parity checks: run short problems with kgeometry/verify=true and report
-# the verify lines from each log.  Every block should report 0 mismatches, both for
-# the direct field check ("KGeometry verify:") and the type check
-# ("KGeometry verify types:").
+# the verify lines from each log.  Every block should report 0 mismatches, for the
+# direct field check ("KGeometry verify:"), the type check ("KGeometry verify types:")
+# and the GRCoordinates-style adapter ("KGeometry verify adapter:").
 #
 # Usage (from anywhere):   tests/kgeometry_verify.sh
 # Outputs and logs go to:  tests/kgeometry_verify/<case>/

@@ -209,4 +209,11 @@ void VerifyBlock(MeshBlockData<Real>* rc);
  */
 void VerifyTypes(MeshBlockData<Real>* rc);
 
+/**
+ * Read one block's geometry through PackGeom, the GRCoordinates-style adapter, and
+ * compare every accessor against GRCoordinates' own: metric (scalar and full-matrix),
+ * lower/raise, connections, positions and mesh.  Throws on mismatch.
+ */
+void VerifyAdapter(MeshBlockData<Real>* rc);
+
 } //namespace KGeometry

@@ -33,6 +33,7 @@
  */
 #include "kgeometry.hpp"
 #include "geom_types.hpp"
+#include "pack_geom.hpp"
 #include "config.hpp"
 #include "geometry_fill.hpp"
 
@@ -141,7 +142,10 @@ void KGeometry::SetGeometryBlock(MeshBlock* pmb, ParameterInput* pin)
     const auto& params = pmb->packages.Get("KGeometry")->AllParams();
     const bool verify = params.Get<bool>("verify");
     if (params.Get<bool>("minkowski")) {  // no geometry fields to fill
-        if (verify) VerifyTypes(rc);
+        if (verify) {
+            VerifyTypes(rc);
+            VerifyAdapter(rc);
+        }
         return;
     }
     const int n1 = params.Get<int>("n1");
@@ -178,6 +182,7 @@ void KGeometry::SetGeometryBlock(MeshBlock* pmb, ParameterInput* pin)
     if (verify){
         VerifyBlock(rc);
         VerifyTypes(rc);
+        VerifyAdapter(rc);
     }
 #endif
 }
@@ -341,6 +346,111 @@ void KGeometry::VerifyTypes(MeshBlockData<Real>* rc)
               << (minkowski ? "Minkowski" : "cached") << ", " << n1 << "x" << n2 << "x" << n3
               << "): " << nbad << " mismatches" << std::endl;
     if (nbad > 0) throw std::runtime_error("KGeometry types differ from GRCoordinates!");
+#endif
+}
+
+void KGeometry::VerifyAdapter(MeshBlockData<Real>* rc)
+{
+#if !FAST_CARTESIAN
+    MeshBlock* pmb = rc->GetBlockPointer();
+    const auto& params = pmb->packages.Get("KGeometry")->AllParams();
+    const int n1 = params.Get<int>("n1");
+    const int n2 = params.Get<int>("n2");
+    const bool minkowski = params.Get<bool>("minkowski");
+    const bool have_half = params.Get<bool>("excise_polar_flux") && !minkowski;
+    const int js = (n2 > 1) ? Globals::nghost : 0;
+    const int je = (n2 > 1) ? n2 - Globals::nghost - 1 : 0;
+    const int n3 = pmb->cellbounds.ncellsk(IndexDomain::entire);
+    // The reference: GRCoordinates' own public accessors, the API the adapter replaces
+    const GRCoordinates G = pmb->coords;
+
+    int nbad = 0;
+    Dispatch(pmb->packages, [&](auto geom) {
+        using Geom = decltype(geom);
+        const auto gpack = GetGeomPack<Geom>(rc);
+
+        parthenon::par_reduce(parthenon::loop_pattern_mdrange_tag,
+            "kgeometry_verify_adapter", DevExecSpace(),
+            0, n3 - 1, 0, n2 - 1, 0, n1 - 1,
+            KOKKOS_LAMBDA(const int k, const int j, const int i, int& lbad)
+            {
+                const auto A = MakePackGeom<Geom>(gpack, 0);
+
+                // Metric, at every location the adapter serves on this row
+                for (int iloc = 0; iloc < NLOC; iloc++) {
+                    const Loci loc = (Loci)iloc;
+                    if (loc == Loci::outer_half && !(have_half && j == js)) continue;
+                    if (loc == Loci::inner_half && !(have_half && j == je)) continue;
+
+                    // Scalar forms
+                    if (!same(A.gdet(loc, j, i), G.gdet(loc, j, i))) lbad++;
+                    DLOOP2 {
+                        if (!same(A.gcov(loc, j, i, mu, nu), G.gcov(loc, j, i, mu, nu)))
+                            lbad++;
+                        if (!same(A.gcon(loc, j, i, mu, nu), G.gcon(loc, j, i, mu, nu)))
+                            lbad++;
+                    }
+
+                    // Full-matrix forms
+                    Real a4[GR_DIM][GR_DIM], g4[GR_DIM][GR_DIM];
+                    A.gcov(loc, j, i, a4);
+                    G.gcov(loc, j, i, g4);
+                    DLOOP2 if (!same(a4[mu][nu], g4[mu][nu])) lbad++;
+                    A.gcon(loc, j, i, a4);
+                    G.gcon(loc, j, i, g4);
+                    DLOOP2 if (!same(a4[mu][nu], g4[mu][nu])) lbad++;
+
+                    // lower and raise, on a fixed test vector
+                    const Real v[GR_DIM] = {1.0, 0.5, -0.25, 0.125};
+                    Real av[GR_DIM], gv[GR_DIM];
+                    A.lower(v, av, k, j, i, loc);
+                    G.lower(v, gv, k, j, i, loc);
+                    for (int mu = 0; mu < GR_DIM; mu++) if (!same(av[mu], gv[mu])) lbad++;
+                    A.raise(v, av, k, j, i, loc);
+                    G.raise(v, gv, k, j, i, loc);
+                    for (int mu = 0; mu < GR_DIM; mu++) if (!same(av[mu], gv[mu])) lbad++;
+                }
+
+                // Connections, cell centers only
+                DLOOP3 {
+                    if (!same(A.conn(j, i, mu, nu, lam), G.conn(j, i, mu, nu, lam)))
+                        lbad++;
+                    if (!same(A.gdet_conn(j, i, mu, nu, lam), G.gdet_conn(j, i, mu, nu, lam)))
+                        lbad++;
+                }
+
+                // Positions and mesh.  These are forwarded, so they check that the
+                // adapter got this block's coordinates from the pack.
+                GReal ax[GR_DIM], gx[GR_DIM];
+                A.coord(k, j, i, Loci::face1, ax);
+                G.coord(k, j, i, Loci::face1, gx);
+                for (int mu = 0; mu < GR_DIM; mu++) if (!same(ax[mu], gx[mu])) lbad++;
+                A.coord_embed(k, j, i, Loci::corner, ax);
+                G.coord_embed(k, j, i, Loci::corner, gx);
+                for (int mu = 0; mu < GR_DIM; mu++) if (!same(ax[mu], gx[mu])) lbad++;
+                if (!same(A.r(k, j, i), G.r(k, j, i))) lbad++;
+                if (!same(A.th(k, j, i, Loci::face2), G.th(k, j, i, Loci::face2))) lbad++;
+                // A's type depends on Geom, so its member templates need `template`
+                if (!same(A.template Dxc<1>(), G.Dxc<1>())) lbad++;
+                if (!same(A.template Dxc<2>(j), G.Dxc<2>(j))) lbad++;
+                if (!same(A.template Dxc<3>(k, j, i), G.Dxc<3>(k, j, i))) lbad++;
+                if (!same(A.template Volume<TE::F1>(k, j, i), G.Volume<TE::F1>(k, j, i)))
+                    lbad++;
+                if (!same(A.template Volume<TE::E3>(k, j, i), G.Volume<TE::E3>(k, j, i)))
+                    lbad++;
+                if (!same(A.template FaceArea<X2DIR>(k, j, i), G.FaceArea<X2DIR>(k, j, i)))
+                    lbad++;
+                if (!same(A.FaceArea(X3DIR, k, j, i), G.FaceArea(X3DIR, k, j, i))) lbad++;
+                if (!same(A.CellVolume(k, j, i), G.CellVolume(k, j, i))) lbad++;
+                if (A.coords.is_spherical() != G.coords.is_spherical()) lbad++;
+            },
+            nbad);
+    });
+
+    std::cout << "KGeometry verify adapter: block " << pmb->gid << " ("
+              << (minkowski ? "Minkowski" : "cached") << ", " << n1 << "x" << n2 << "x" << n3
+              << "): " << nbad << " mismatches" << std::endl;
+    if (nbad > 0) throw std::runtime_error("KGeometry adapter differs from GRCoordinates!");
 #endif
 }
 
