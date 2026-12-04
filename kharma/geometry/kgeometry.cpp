@@ -32,6 +32,7 @@
  *  OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  */
 #include "kgeometry.hpp"
+#include "geom_types.hpp"
 #include "config.hpp"
 #include "geometry_fill.hpp"
 
@@ -138,7 +139,11 @@ void KGeometry::SetGeometryBlock(MeshBlock* pmb, ParameterInput* pin)
 #if !FAST_CARTESIAN
     auto rc = pmb->meshblock_data.Get().get();
     const auto& params = pmb->packages.Get("KGeometry")->AllParams();
-    if (params.Get<bool>("minkowski")) return; // no geometry fields to fill
+    const bool verify = params.Get<bool>("verify");
+    if (params.Get<bool>("minkowski")) {  // no geometry fields to fill
+        if (verify) VerifyTypes(rc);
+        return;
+    }
     const int n1 = params.Get<int>("n1");
     const int n2 = params.Get<int>("n2");
     const int connection_average_points = params.Get<int>("connection_average_points");
@@ -170,7 +175,10 @@ void KGeometry::SetGeometryBlock(MeshBlock* pmb, ParameterInput* pin)
             });
     }
 
-    if (params.Get<bool>("verify")) VerifyBlock(rc);
+    if (verify){
+        VerifyBlock(rc);
+        VerifyTypes(rc);
+    }
 #endif
 }
 
@@ -221,6 +229,118 @@ void KGeometry::VerifyBlock(MeshBlockData<Real>* rc)
     std::cout << "KGeometry verify: block " << pmb->gid << " (" << n1 << "x" << n2
               << "): " << nbad << " mismatches" << std::endl;
     if (nbad > 0) throw std::runtime_error("KGeometry fields differ from GRCoordinates!");
+#endif
+}
+
+void KGeometry::VerifyTypes(MeshBlockData<Real>* rc)
+{
+#if !FAST_CARTESIAN
+    MeshBlock* pmb = rc->GetBlockPointer();
+    const auto& params = pmb->packages.Get("KGeometry")->AllParams();
+    const int n1 = params.Get<int>("n1");
+    const int n2 = params.Get<int>("n2");
+    const bool minkowski = params.Get<bool>("minkowski");
+    const bool have_half = params.Get<bool>("excise_polar_flux") && !minkowski;
+    const int js = (n2 > 1) ? Globals::nghost : 0;
+    const int je = (n2 > 1) ? n2 - Globals::nghost - 1 : 0;
+    // Every k, to check that the types accept and ignore it
+    const int n3 = pmb->cellbounds.ncellsk(IndexDomain::entire);
+    const GRCoordinates G = pmb->coords;
+
+    int nbad = 0;
+    Dispatch(pmb->packages, [&](auto geom) {
+        using Geom = decltype(geom);
+        using Gcov = typename Geom::Gcov;
+        using Gcon = typename Geom::Gcon;
+        using Gdet = typename Geom::Gdet;
+        using Conn = typename Geom::Conn;
+        using GdetConn = typename Geom::GdetConn;
+        // kg::gcov anchors the descriptor: Parthenon can't yet build a pack from only
+        // dependency-free (Minkowski) types.  Under Minkowski it is unregistered, so it
+        // packs nothing.
+        static auto desc =
+            parthenon::MakePackDescriptorFromTypeList(typename Geom::Deps(), rc);    
+        const auto pack = desc.GetPack(rc);
+
+        parthenon::par_reduce(parthenon::loop_pattern_mdrange_tag, "kgeometry_verify_types",
+            DevExecSpace(), 0, n3 - 1, 0, n2 - 1, 0, n1 - 1,
+            KOKKOS_LAMBDA(const int k, const int j, const int i, int& lbad)
+            {
+                const TE tes[NTE_GEOM] = {TE::CC, TE::F1, TE::F2, TE::F3, TE::NN};
+                const Loci locs[NTE_GEOM] = {
+                    Loci::center, Loci::face1, Loci::face2, Loci::face3, Loci::corner};
+
+                // Every standard location, through the TE overloads
+                for (int s = 0; s < NTE_GEOM; s++) {
+                    if (!same(pack(0, tes[s], Gdet(), k, j, i), G.gdet_direct(locs[s], j, i)))
+                        lbad++;
+                    DLOOP2 {
+                        if (!same(pack(0, tes[s], Gcov(), k, j, i, mu, nu),
+                                G.gcov_direct(locs[s], j, i, mu, nu)))
+                            lbad++;
+                        if (!same(pack(0, tes[s], Gcon(), k, j, i, mu, nu),
+                                G.gcon_direct(locs[s], j, i, mu, nu)))
+                            lbad++;
+                    }
+                }
+
+                // The cell-center shorthand (no TE)
+                if (!same(pack(0, Gdet(), k, j, i), G.gdet_direct(Loci::center, j, i)))
+                    lbad++;
+                DLOOP2 {
+                    if (!same(pack(0, Gcov(), k, j, i, mu, nu),
+                            G.gcov_direct(Loci::center, j, i, mu, nu)))
+                        lbad++;
+                    if (!same(pack(0, Gcon(), k, j, i, mu, nu),
+                            G.gcon_direct(Loci::center, j, i, mu, nu)))
+                        lbad++;
+                }
+
+                // Connections, cell centers only
+                DLOOP3 {
+                    if (!same(pack(0, Conn(), k, j, i, mu, nu, lam),
+                            G.conn_direct(j, i, mu, nu, lam)))
+                        lbad++;
+                    if (!same(pack(0, GdetConn(), k, j, i, mu, nu, lam),
+                            G.gdet_conn_direct(j, i, mu, nu, lam)))
+                        lbad++;
+                }
+
+                // Polar half-cells, on the one row each is stored for
+                if (have_half && j == js) {
+                    if (!same(pack(0, Gdet(), k, j, i, PolarHalf::outer),
+                            G.gdet_direct(Loci::outer_half, j, i)))
+                        lbad++;
+                    DLOOP2 {
+                        if (!same(pack(0, Gcov(), k, j, i, PolarHalf::outer, mu, nu),
+                                G.gcov_direct(Loci::outer_half, j, i, mu, nu)))
+                            lbad++;
+                        if (!same(pack(0, Gcon(), k, j, i, PolarHalf::outer, mu, nu),
+                                G.gcon_direct(Loci::outer_half, j, i, mu, nu)))
+                            lbad++;
+                    }
+                }
+                if (have_half && j == je) {
+                    if (!same(pack(0, Gdet(), k, j, i, PolarHalf::inner),
+                            G.gdet_direct(Loci::inner_half, j, i)))
+                        lbad++;
+                    DLOOP2 {
+                        if (!same(pack(0, Gcov(), k, j, i, PolarHalf::inner, mu, nu),
+                                G.gcov_direct(Loci::inner_half, j, i, mu, nu)))
+                            lbad++;
+                        if (!same(pack(0, Gcon(), k, j, i, PolarHalf::inner, mu, nu),
+                                G.gcon_direct(Loci::inner_half, j, i, mu, nu)))
+                            lbad++;
+                    }
+                }
+            },
+            nbad);
+    });
+
+    std::cout << "KGeometry verify types: block " << pmb->gid << " ("
+              << (minkowski ? "Minkowski" : "cached") << ", " << n1 << "x" << n2 << "x" << n3
+              << "): " << nbad << " mismatches" << std::endl;
+    if (nbad > 0) throw std::runtime_error("KGeometry types differ from GRCoordinates!");
 #endif
 }
 

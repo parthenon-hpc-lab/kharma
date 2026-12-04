@@ -202,4 +202,11 @@ void SetGeometryBlock(MeshBlock* pmb, ParameterInput* pin);
  */
 void VerifyBlock(MeshBlockData<Real>* rc);
 
+/**
+ * Read one block's geometry through the Geom types chosen by Dispatch, at every
+ * location, every k and the polar half-cells, and compare against its GRCoordinates
+ * caches.  Throws on mismatch.
+ */
+void VerifyTypes(MeshBlockData<Real>* rc);
+
 } //namespace KGeometry
