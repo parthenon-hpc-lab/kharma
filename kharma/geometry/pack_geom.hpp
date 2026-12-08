@@ -220,16 +220,41 @@ KOKKOS_INLINE_FUNCTION PackGeom<GeomSet, Pack> MakePackGeom(const Pack& pack, co
 }
 
 /**
- * The geometry pack for a GeomSet, on a MeshData or a MeshBlockData.  The descriptor is
- * built once per (GeomSet, container type), from GeomSet::Deps (the fields; see
- * geom_types.hpp).
+ * Pack the GeomSet's fields from exactly this container.  The descriptor is built once
+ * per (GeomSet, container type), from GeomSet::Deps (the fields; see geom_types.hpp).
+ * Callers should use GetGeomPack, which picks the right container.
  */
 template <typename GeomSet, typename T>
-auto GetGeomPack(T* rc)
+auto GetGeomPackFrom(T* rc)
 {
     static auto desc =
         parthenon::MakePackDescriptorFromTypeList(typename GeomSet::Deps(), rc);
     return desc.GetPack(rc);
+}
+
+/**
+ * The geometry pack for a GeomSet, on a MeshBlockData or a MeshData.
+ *
+ * The kg.* fields are OneCopy: every container of a block shares one copy.  But shallow
+ * containers built from a variable list (e.g. the driver's boundary-sync containers)
+ * don't hold them, and a pack from one of those is empty.  So always pack the base
+ * container: the block's own, or for a MeshData the "base" container of the same
+ * partition.  Parthenon keys those by block gids, so the block order, and so b, match.
+ */
+template <typename GeomSet>
+auto GetGeomPack(parthenon::MeshBlockData<parthenon::Real>* rc)
+{
+    return GetGeomPackFrom<GeomSet>(rc->GetBlockPointer()->meshblock_data.Get().get());
+}
+
+template <typename GeomSet>
+auto GetGeomPack(parthenon::MeshData<parthenon::Real>* md)
+{
+    // partition is -1 only for a MeshData not built from a block partition (e.g. the
+    // whole-mesh "base"); use it as is.
+    if (md->partition < 0) return GetGeomPackFrom<GeomSet>(md);
+    return GetGeomPackFrom<GeomSet>(
+        md->GetMeshPointer()->mesh_data.GetOrAdd("base", md->partition).get());
 }
 
 } // namespace KGeometry

@@ -37,6 +37,7 @@
 #include "domain.hpp"
 #include "floors_functions.hpp"
 #include "inverter.hpp"
+#include "geometry/pack_geom.hpp"
 
 // phoebus includes
 #include "microphysics/eos_kharma/eos_kharma.hpp"
@@ -140,7 +141,10 @@ TaskStatus Flux::MarkFOFC(MeshData<Real>* guess)
     return TaskStatus::complete;
 }
 
-TaskStatus Flux::FOFC(MeshData<Real>* md, MeshData<Real>* guess)
+namespace Flux
+{
+template <typename Geom>
+TaskStatus FOFCGeom(MeshData<Real>* md, MeshData<Real>* guess)
 {
     auto pmb0 = md->GetBlockData(0)->GetBlockPointer();
     auto& packages = pmb0->packages;
@@ -188,6 +192,8 @@ TaskStatus Flux::FOFC(MeshData<Real>* md, MeshData<Real>* guess)
     // Only fix faces if they exist
     const bool face_b = (Bf.GetDim(4) > 0 && pars.Get<bool>("fofc_consistent_face_b"));
 
+    const auto gpack = KGeometry::GetGeomPack<Geom>(md);
+
     for (int dir = 1; dir <= ndim; dir++) { // TODO if(trivial_direction) etc
         const TE el = FaceOf(dir);
         const Loci loc = loc_of(dir);
@@ -197,7 +203,7 @@ TaskStatus Flux::FOFC(MeshData<Real>* md, MeshData<Real>* guess)
             b.ie,
             KOKKOS_LAMBDA(const int& b, const int& k, const int& j, const int& i)
             {
-                const auto& G = P_all.GetCoords(b);
+                const auto G = KGeometry::MakePackGeom<Geom>(gpack, b);
 
                 // Face i,j,k borders cell with same index and 1 left with
                 // index:
@@ -285,6 +291,15 @@ TaskStatus Flux::FOFC(MeshData<Real>* md, MeshData<Real>* guess)
 
     return TaskStatus::complete;
 }
+} //namespace Flux
+
+TaskStatus Flux::FOFC(MeshData<Real>* md, MeshData<Real>* guess)
+{
+    auto& packages = md->GetBlockData(0)->GetBlockPointer()->packages;
+    return KGeometry::Dispatch(packages, [&](auto geom) {
+        return FOFCGeom<decltype(geom)>(md, guess);
+    });
+}
 
 // We want a stupid user-settable power
 // TODO obviously replace with something better
@@ -302,7 +317,10 @@ KOKKOS_FORCEINLINE_FUNCTION Real ipow<2>(Real x)
     return x * x;
 }
 
-TaskStatus Flux::FOFC_PCP(MeshData<Real>* md, MeshData<Real>* guess, const double dt)
+namespace Flux
+{
+template <typename Geom>
+TaskStatus FOFC_PCPGeom(MeshData<Real>* md, MeshData<Real>* guess, const double dt)
 {
     auto pmb0 = md->GetBlockData(0)->GetBlockPointer();
     auto& packages = pmb0->packages;
@@ -343,11 +361,13 @@ TaskStatus Flux::FOFC_PCP(MeshData<Real>* md, MeshData<Real>* guess, const doubl
 
     const double inv_dt = 1 / dt; // save some computation
 
+    const auto gpack = KGeometry::GetGeomPack<Geom>(md);
+
     // utilde -> w -> normalize -> alpha
     pmb0->par_for("fix_FOFC_PCP", block.s, block.e, b.ks, b.ke, b.js, b.je, b.is, b.ie,
         KOKKOS_LAMBDA (const int &bl, const int &k, const int &j, const int &i)
         {
-            const auto& G = U_all.GetCoords(bl);
+            const auto G = KGeometry::MakePackGeom<Geom>(gpack, bl);
 
             Real rhomin_geom, umin_geom;
             determine_geo_floors(
@@ -458,7 +478,7 @@ TaskStatus Flux::FOFC_PCP(MeshData<Real>* md, MeshData<Real>* guess, const doubl
             bf.js, bf.je, bf.is, bf.ie,
             KOKKOS_LAMBDA (const int &bl, const int &mu, const int &k, const int &j, const int &i)
             {
-                const auto& G = U_all.GetCoords(bl);
+                const auto G = KGeometry::MakePackGeom<Geom>(gpack, bl);
 
                 const int vu = (mu == 0) ? m_u.UU : m_u.U1 + mu - 1;
 
@@ -491,4 +511,13 @@ TaskStatus Flux::FOFC_PCP(MeshData<Real>* md, MeshData<Real>* guess, const doubl
     }
 
     return TaskStatus::complete;
+}
+} // namespace Flux
+
+TaskStatus Flux::FOFC_PCP(MeshData<Real>* md, MeshData<Real>* guess, const double dt)
+{
+    auto& packages = md->GetBlockData(0)->GetBlockPointer()->packages;
+    return KGeometry::Dispatch(packages, [&](auto geom) {
+        return FOFC_PCPGeom<decltype(geom)>(md, guess, dt);
+    });
 }

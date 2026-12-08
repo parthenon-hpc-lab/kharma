@@ -38,6 +38,7 @@
 #include "b_ct.hpp"
 #include "grmhd.hpp"
 #include "kharma.hpp"
+#include "geometry/pack_geom.hpp"
 #include <stdexcept>
 
 // Out of the package modification RADM1.
@@ -316,7 +317,10 @@ std::shared_ptr<KHARMAPackage> Flux::Initialize(
     return pkg;
 }
 
-TaskStatus Flux::BlockPtoUMHD(MeshBlockData<Real>* rc, IndexDomain domain, bool coarse)
+namespace Flux
+{
+template <typename Geom>
+TaskStatus BlockPtoUMHDGeom(MeshBlockData<Real>* rc, IndexDomain domain, bool coarse)
 {
     // Pointers
     auto pmb = rc->GetBlockPointer();
@@ -338,18 +342,30 @@ TaskStatus Flux::BlockPtoUMHD(MeshBlockData<Real>* rc, IndexDomain domain, bool 
     const IndexRange jb = bounds.GetBoundsJ(domain);
     const IndexRange kb = bounds.GetBoundsK(domain);
 
-    const auto& G = pmb->coords;
+    const auto gpack = KGeometry::GetGeomPack<Geom>(rc);
 
     pmb->par_for("p_to_u_mhd", kb.s, kb.e, jb.s, jb.e, ib.s, ib.e,
                  KOKKOS_LAMBDA(const int& k, const int& j, const int& i)
         {
+            const auto G = KGeometry::MakePackGeom<Geom>(gpack, 0);
             Flux::p_to_u_mhd(G, P, m_p, emhd_params, eos, k, j, i, U, m_u);
         });
 
     return TaskStatus::complete;
 }
+} // namespace Flux
 
-TaskStatus Flux::BlockPtoU(MeshBlockData<Real>* rc, IndexDomain domain, bool coarse)
+TaskStatus Flux::BlockPtoUMHD(MeshBlockData<Real>* rc, IndexDomain domain, bool coarse)
+{
+    return KGeometry::Dispatch(rc->GetBlockPointer()->packages, [&](auto geom) {
+        return BlockPtoUMHDGeom<decltype(geom)>(rc, domain, coarse);
+    });
+}
+
+namespace Flux
+{
+template <typename Geom>
+TaskStatus BlockPtoUGeom(MeshBlockData<Real>* rc, IndexDomain domain, bool coarse)
 {
     // Pointers
     auto pmb = rc->GetBlockPointer();
@@ -378,15 +394,24 @@ TaskStatus Flux::BlockPtoU(MeshBlockData<Real>* rc, IndexDomain domain, bool coa
     const IndexRange jb = bounds.GetBoundsJ(domain);
     const IndexRange kb = bounds.GetBoundsK(domain);
 
-    const auto& G = pmb->coords;
+    const auto gpack = KGeometry::GetGeomPack<Geom>(rc);
 
     pmb->par_for("p_to_u", kb.s, kb.e, jb.s, jb.e, ib.s, ib.e,
                  KOKKOS_LAMBDA(const int& k, const int& j, const int& i)
         {
+            const auto G = KGeometry::MakePackGeom<Geom>(gpack, 0);
             Flux::p_to_u(G, P, m_p, emhd_params, eos, k, j, i, U, m_u);
         });
 
     return TaskStatus::complete;
+}
+} // namespace Flux
+
+TaskStatus Flux::BlockPtoU(MeshBlockData<Real>* rc, IndexDomain domain, bool coarse)
+{
+    return KGeometry::Dispatch(rc->GetBlockPointer()->packages, [&](auto geom) {
+        return BlockPtoUGeom<decltype(geom)>(rc, domain, coarse);
+    });
 }
 
 TaskStatus Flux::MeshPtoU(MeshData<Real>* md, IndexDomain domain, bool coarse)
@@ -396,7 +421,10 @@ TaskStatus Flux::MeshPtoU(MeshData<Real>* md, IndexDomain domain, bool coarse)
     return TaskStatus::complete;
 }
 
-TaskStatus Flux::BlockPtoU_Send(MeshBlockData<Real>* rc, IndexDomain domain, bool coarse)
+namespace Flux
+{
+template <typename Geom>
+TaskStatus BlockPtoU_SendGeom(MeshBlockData<Real>* rc, IndexDomain domain, bool coarse)
 {
     // Pointers
     auto pmb = rc->GetBlockPointer();
@@ -460,18 +488,30 @@ TaskStatus Flux::BlockPtoU_Send(MeshBlockData<Real>* rc, IndexDomain domain, boo
         kb.e -= ng;
     } // TODO(CEP) error?
 
-    const auto& G = pmb->coords;
+    const auto gpack = KGeometry::GetGeomPack<Geom>(rc);
 
     pmb->par_for("p_to_u_send", kb.s, kb.e, jb.s, jb.e, ib.s, ib.e,
                  KOKKOS_LAMBDA(const int& k, const int& j, const int& i)
         {
+            const auto G = KGeometry::MakePackGeom<Geom>(gpack, 0);
             Flux::p_to_u(G, P, m_p, emhd_params, eos, k, j, i, U, m_u);
         });
 
     return TaskStatus::complete;
 }
+} // namespace Flux
 
-void Flux::AddGeoSource(MeshData<Real>* md, MeshData<Real>* mdudt, IndexDomain domain)
+TaskStatus Flux::BlockPtoU_Send(MeshBlockData<Real>* rc, IndexDomain domain, bool coarse)
+{
+    return KGeometry::Dispatch(rc->GetBlockPointer()->packages, [&](auto geom) {
+        return BlockPtoU_SendGeom<decltype(geom)>(rc, domain, coarse);
+    });
+}
+
+namespace Flux
+{
+template <typename Geom>
+void AddGeoSourceGeom(MeshData<Real>* md, MeshData<Real>* mdudt, IndexDomain domain)
 {
     // Pointers
     auto pmesh = md->GetMeshPointer();
@@ -503,11 +543,13 @@ void Flux::AddGeoSource(MeshData<Real>* md, MeshData<Real>* mdudt, IndexDomain d
     IndexRange3 bd = KDomain::GetRange(md, domain);
     auto block = IndexRange{0, P.GetDim(5) - 1};
 
+    const auto gpack = KGeometry::GetGeomPack<Geom>(md);
+
     pmb0->par_for("tmunu_source", block.s, block.e, bd.ks, bd.ke, bd.js, bd.je, bd.is,
         bd.ie,
         KOKKOS_LAMBDA(const int& b, const int& k, const int& j, const int& i)
         {
-            const auto& G = dUdt.GetCoords(b);
+            const auto G = KGeometry::MakePackGeom<Geom>(gpack, b);
             FourVectors D;
             GRMHD::calc_4vecs(G, P(b), m_p, k, j, i, Loci::center, D);
             // Call Flux::calc_tensor which will in turn call the right
@@ -552,6 +594,15 @@ void Flux::AddGeoSource(MeshData<Real>* md, MeshData<Real>* mdudt, IndexDomain d
                     dUdt(b, m_u.U1_RAD + v, k, j, i) += new_du_rad[1 + v];
             }
         });
+}
+} // namespace Flux
+
+void Flux::AddGeoSource(MeshData<Real>* md, MeshData<Real>* mdudt, IndexDomain domain)
+{
+    auto& packages = md->GetBlockData(0)->GetBlockPointer()->packages;
+    KGeometry::Dispatch(packages, [&](auto geom) {
+        AddGeoSourceGeom<decltype(geom)>(md, mdudt, domain);
+    });
 }
 
 TaskStatus Flux::CheckCtop(MeshData<Real>* md)

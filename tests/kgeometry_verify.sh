@@ -15,6 +15,8 @@
 #                      Expected, and unrelated to KGeometry.
 #   mhdmodes           Cartesian Minkowski: no fields, only the type check
 #   sane3d             small 3D torus: the type check reads every k (fields have none)
+#   emhd_bondi         2D viscous Bondi (EMHD), 16x16 in four 8x8 blocks
+#   rad_bondi          1D radiative Bondi (RadM1), 48 zones in four blocks
 #
 # Written for /bin/bash 3.2 (macOS): no associative arrays, no `timeout`.
 
@@ -49,6 +51,12 @@ CASES=(
   "sane2d_excise|tori_2d/sane2d.par|$COMMON_GR boundaries/excise_polar_flux=true"
   "mhdmodes|tests/mhdmodes.par|kgeometry/verify=true parthenon/time/nlim=10"
   "sane3d|tori_3d/sane.par|$COMMON_3D"
+  "emhd_bondi|emhd/bondi_viscous.par|kgeometry/verify=true parthenon/mesh/nx1=16 \
+parthenon/mesh/nx2=16 parthenon/mesh/nx3=1 parthenon/meshblock/nx1=8 \
+parthenon/meshblock/nx2=8 parthenon/meshblock/nx3=1 b_field/implicit=false \
+parthenon/time/nlim=10"
+  "rad_bondi|radM1/bondi_rad/bondi_rad1.par|kgeometry/verify=true \
+parthenon/mesh/nx1=48 parthenon/meshblock/nx1=12 parthenon/time/nlim=10"
 )
 
 SUMMARY=""

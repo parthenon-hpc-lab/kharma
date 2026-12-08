@@ -15,6 +15,7 @@
 # Environment (optional):
 #   KG_COMPARE_ROOT   where runs go (default: tests/kgeometry_compare next to this script)
 #   KG_BASELINE       baseline to compare against (default: $KG_COMPARE_ROOT/baseline)
+#   KG_CASES          space-separated case names to run (default: all)
 # The binary used is always the one next to this script (../kharma.host, via run.sh).
 #
 # Dumps are forced to double precision: single-precision output would hide any
@@ -78,6 +79,8 @@ parthenon/mesh/nx3=1 parthenon/meshblock/nx1=8 parthenon/meshblock/nx2=8 \
 parthenon/meshblock/nx3=1 b_field/implicit=false parthenon/time/nlim=10 $DOUBLE"
   "rad_bondi|radM1/bondi_rad/bondi_rad1.par|parthenon/mesh/nx1=48 \
 parthenon/meshblock/nx1=12 parthenon/time/nlim=10 $DOUBLE"
+  "sane2d_fofc|tori_2d/sane2d.par|$COMMON_GR fofc/on=true fofc/pcp=true \
+fofc/use_eh_buffer=true"
 )
 
 SUMMARY=""
@@ -88,6 +91,13 @@ for c in "${CASES[@]}"; do
   rest=${c#*|}
   par=${rest%%|*}
   args=${rest#*|}
+
+  if [ -n "${KG_CASES:-}" ]; then
+    case " $KG_CASES " in
+      *" $name "*) ;;
+      *) continue ;;
+    esac
+  fi
 
   dir="$OUT/$name"
   log="$dir/log_$name.txt"
