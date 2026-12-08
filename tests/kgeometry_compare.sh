@@ -1,0 +1,146 @@
+#!/bin/bash
+#
+# KGeometry bit-for-bit regression: moving kernels onto the geometry fields must not
+# change a single output bit.  Run once with "baseline" on the build before a change,
+# then with "compare" on the build after it.  compare fails if any dataset in any
+# final dump differs at all.
+#
+# Usage (from anywhere):
+#   tests/kgeometry_compare.sh baseline [--force]   record .../baseline/
+#   tests/kgeometry_compare.sh compare              run into .../compare/, diff vs baseline
+#
+# baseline refuses to overwrite an existing baseline unless given --force: the
+# baseline must come from the build *before* the change being tested.
+#
+# Environment (optional):
+#   KG_COMPARE_ROOT   where runs go (default: tests/kgeometry_compare next to this script)
+#   KG_BASELINE       baseline to compare against (default: $KG_COMPARE_ROOT/baseline)
+# The binary used is always the one next to this script (../kharma.host, via run.sh).
+#
+# Dumps are forced to double precision: single-precision output would hide any
+# difference smaller than ~1e-7 relative.
+#
+# Cases: the kgeometry_verify.sh problems that run to completion, plus an EMHD and a
+# radiation problem, so the EMHD and radiation branches of the flux path are covered.
+#
+# Written for /bin/bash 3.2 (macOS): no associative arrays, no `timeout`.
+
+set -u
+
+MODE=${1:-}
+FORCE=${2:-}
+if [ "$MODE" != "baseline" ] && [ "$MODE" != "compare" ]; then
+  echo "Usage: $0 baseline [--force] | compare"
+  exit 2
+fi
+
+TESTS_DIR=$(cd "$(dirname "$0")" && pwd)
+KHARMA_DIR=$(dirname "$TESTS_DIR")
+PARS="$KHARMA_DIR/pars"
+ROOT=${KG_COMPARE_ROOT:-"$TESTS_DIR/kgeometry_compare"}
+BASELINE=${KG_BASELINE:-"$ROOT/baseline"}
+OUT="$ROOT/$MODE"
+
+if [ "$MODE" = "baseline" ] && [ -d "$OUT" ] && [ "$FORCE" != "--force" ]; then
+  echo "A baseline already exists in $OUT"
+  echo "It should come from the build before the change you are testing."
+  echo "To replace it anyway: $0 baseline --force"
+  exit 2
+fi
+if [ "$MODE" = "compare" ] && [ ! -d "$BASELINE" ]; then
+  echo "No baseline in $BASELINE: run '$0 baseline' on the earlier build first"
+  exit 2
+fi
+
+# One thread: avoids the libgomp barrier hang seen on macOS, and keeps runs reproducible
+export OMP_NUM_THREADS=${OMP_NUM_THREADS:-1}
+
+# Every case writes its dumps in double precision
+DOUBLE="parthenon/output0/single_precision_output=false"
+
+COMMON_GR="coordinates/connection_average_points=3 coordinates/correct_connections=true \
+parthenon/meshblock/nx1=32 parthenon/time/nlim=10 $DOUBLE"
+
+COMMON_3D="coordinates/connection_average_points=3 coordinates/correct_connections=true \
+coordinates/r_in=1.0 coordinates/r_out=50 \
+parthenon/mesh/nx1=32 parthenon/mesh/nx2=32 parthenon/mesh/nx3=16 \
+parthenon/meshblock/nx1=16 parthenon/meshblock/nx2=16 parthenon/meshblock/nx3=8 \
+parthenon/time/nlim=5 $DOUBLE"
+
+# name | par file | extra arguments
+CASES=(
+  "bondi1d|bondi/bondi_1d.par|$COMMON_GR"
+  "sane2d|tori_2d/sane2d.par|$COMMON_GR"
+  "mhdmodes|tests/mhdmodes.par|parthenon/time/nlim=10 $DOUBLE"
+  "sane3d|tori_3d/sane.par|$COMMON_3D"
+  "emhd_bondi|emhd/bondi_viscous.par|parthenon/mesh/nx1=16 parthenon/mesh/nx2=16 \
+parthenon/mesh/nx3=1 parthenon/meshblock/nx1=8 parthenon/meshblock/nx2=8 \
+parthenon/meshblock/nx3=1 b_field/implicit=false parthenon/time/nlim=10 $DOUBLE"
+  "rad_bondi|radM1/bondi_rad/bondi_rad1.par|parthenon/mesh/nx1=48 \
+parthenon/meshblock/nx1=12 parthenon/time/nlim=10 $DOUBLE"
+)
+
+SUMMARY=""
+FAILED=0
+
+for c in "${CASES[@]}"; do
+  name=${c%%|*}
+  rest=${c#*|}
+  par=${rest%%|*}
+  args=${rest#*|}
+
+  dir="$OUT/$name"
+  log="$dir/log_$name.txt"
+  rm -rf "$dir"
+  mkdir -p "$dir"
+
+  echo "=== $MODE: $name   ($par)"
+  cd "$dir"
+  # $args is unquoted on purpose: it holds several key=value arguments
+  "$KHARMA_DIR/run.sh" -d . -i "$PARS/$par" $args > "$log" 2>&1
+  status=$?
+  cd - > /dev/null
+
+  # Final dumps may land in a subdirectory, depending on the par file
+  dumps=$(cd "$dir" && find . -name "*.final.phdf" | sort)
+  if [ "$status" -ne 0 ] || [ -z "$dumps" ]; then
+    SUMMARY="$SUMMARY
+ $(printf '%-12s' "$name") RUN FAILED (exit $status; see $log)"
+    FAILED=1
+    continue
+  fi
+
+  if [ "$MODE" = "baseline" ]; then
+    SUMMARY="$SUMMARY
+ $(printf '%-12s' "$name") recorded: $(echo $dumps)"
+    continue
+  fi
+
+  # compare: every dataset of every final dump must be identical
+  verdict="IDENTICAL"
+  base="$BASELINE/$name"
+  for d in $dumps; do
+    if [ ! -f "$base/$d" ]; then
+      verdict="NO BASELINE for $d"
+      FAILED=1
+      continue
+    fi
+    for ds in $(h5ls "$base/$d" | awk '$2 == "Dataset" {print $1}'); do
+      if ! h5diff -q "$base/$d" "$dir/$d" "/$ds" "/$ds" > /dev/null 2>&1; then
+        verdict="DIFFERS"
+        FAILED=1
+        echo "   differs: $d /$ds"
+      fi
+    done
+  done
+  SUMMARY="$SUMMARY
+ $(printf '%-12s' "$name") $verdict"
+done
+
+echo
+echo "=================================================================="
+echo " Summary ($MODE; baseline: $BASELINE)"
+echo "=================================================================="
+echo "$SUMMARY"
+echo
+exit $FAILED

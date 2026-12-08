@@ -576,8 +576,8 @@ KOKKOS_INLINE_FUNCTION int apply_floors<InjectionFrame::mixed_normal_drift>(
  *
  * NOT LOCKSTEP: Operates on and respects primitives *only*
  */
-template<typename Global>
-KOKKOS_INLINE_FUNCTION int apply_geo_floors(const GRCoordinates& G, Global& P,
+template<typename GeomT, typename Global>
+KOKKOS_INLINE_FUNCTION int apply_geo_floors(const GeomT& G, Global& P,
     const VarMap& m, const int& k, const int& j, const int& i,
     const Floors::Prescription& floors, const Loci loc = Loci::center)
 {
@@ -621,8 +621,8 @@ KOKKOS_INLINE_FUNCTION int apply_geo_floors(const GRCoordinates& G, Global& P,
     return fflag;
 }
 
-template<typename Global>
-KOKKOS_INLINE_FUNCTION int determine_geo_floors(const GRCoordinates& G, Global& P,
+template<typename GeomT, typename Global>
+KOKKOS_INLINE_FUNCTION int determine_geo_floors(const GeomT& G, Global& P,
     const VarMap& m, const int& k, const int& j, const int& i,
     const Floors::Prescription& floors, Real& rhoflr_geom, Real& uflr_geom,
     const Loci loc = Loci::center)

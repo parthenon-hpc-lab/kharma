@@ -41,6 +41,7 @@
 
 #include "domain.hpp"
 #include "floors_functions.hpp"
+#include "geometry/pack_geom.hpp"
 
 namespace Flux
 {
@@ -62,8 +63,8 @@ namespace Flux
  * every combination. This allows some extra optimization from knowing that dir != 0 in
  * parcticular, and inlining the particular reconstruction call we need.
  */
-template<KReconstruction::Type Recon, int dir>
-inline TaskStatus GetFlux(MeshData<Real>* md)
+template<KReconstruction::Type Recon, int dir, typename Geom>
+inline TaskStatus GetFluxGeom(MeshData<Real>* md)
 {
     // Pointers
     auto pmesh = md->GetMeshPointer();
@@ -145,6 +146,10 @@ inline TaskStatus GetFlux(MeshData<Real>* md)
     const auto& Fr_all = md->PackVariables(std::vector<std::string>{"Flux.Fr"});
 
     auto fflag = md->PackVariables(std::vector<std::string>{"fflag"});
+
+    // Geometry, read through the adapter (geometry/pack_geom.hpp).  Built from the same
+    // MeshData as the packs above, so block bl is the same block in both.
+    const auto gpack = KGeometry::GetGeomPack<Geom>(md);
 
     // Get the domain size
     // We need fluxes outside the domain for flux-CT and FOFC: one extra zone update on
@@ -252,7 +257,7 @@ inline TaskStatus GetFlux(MeshData<Real>* md)
                         const int& j,
                         const int& i)
             {
-                const auto& G = U_all.GetCoords(bl);
+                const auto G = KGeometry::MakePackGeom<Geom>(gpack, bl);
                 // Apply floors to the *reconstructed* primitives, because without TVD
                 // we have no guarantee they remotely resemble the *centered*
                 // primitives If we selected to fall back to TVD, the floors are at
@@ -274,7 +279,7 @@ inline TaskStatus GetFlux(MeshData<Real>* md)
                         const int& j,
                         const int& i)
             {
-                const auto& G = U_all.GetCoords(bl);
+                const auto G = KGeometry::MakePackGeom<Geom>(gpack, bl);
                 // Determine cells that would hit the floor
                 Real tmp1, tmp2;
                 int fflag_dir = 0;
@@ -355,7 +360,7 @@ inline TaskStatus GetFlux(MeshData<Real>* md)
                       KOKKOS_LAMBDA(const int& bl, const int& k, const int& j,
                                     const int& i)
             {
-                const auto& G = U_all.GetCoords(bl);
+                const auto G = KGeometry::MakePackGeom<Geom>(gpack, bl);
                 const double bf = Bf(bl, face, 0, k, j, i) / G.gdet(loc, j, i);
                 Pl_all(bl, m_p.B1 + dir - 1, k, j, i) = bf;
                 Pr_all(bl, m_p.B1 + dir - 1, k, j, i) = bf;
@@ -375,7 +380,7 @@ inline TaskStatus GetFlux(MeshData<Real>* md)
                       const int& j,
                       const int& i)
         {
-            const auto& G = U_all.GetCoords(bl);
+            const auto G = KGeometry::MakePackGeom<Geom>(gpack, bl);
 
             // Declare temporary vectors
             FourVectors Dtmp;
@@ -418,7 +423,7 @@ inline TaskStatus GetFlux(MeshData<Real>* md)
                       const int& j,
                       const int& i)
         {
-            const auto& G = U_all.GetCoords(bl);
+            const auto G = KGeometry::MakePackGeom<Geom>(gpack, bl);
 
             // Declare temporary vectors
             FourVectors Dtmp;
@@ -546,6 +551,20 @@ inline TaskStatus GetFlux(MeshData<Real>* md)
 
     EndFlag();
     return TaskStatus::complete;
+}
+
+/**
+ * GetFlux, as the driver calls it: picks the geometry set once, then runs the kernels in
+ * GetFluxGeom.  The kernels live in GetFluxGeom, a named function template, because CUDA
+ * does not allow a device lambda inside Dispatch's generic lambda.
+ */
+template<KReconstruction::Type Recon, int dir>
+inline TaskStatus GetFlux(MeshData<Real>* md)
+{
+    auto& packages = md->GetBlockData(0)->GetBlockPointer()->packages;
+    return KGeometry::Dispatch(packages, [&](auto geom) {
+        return GetFluxGeom<Recon, dir, decltype(geom)>(md);
+    });
 }
 
 } // Flux

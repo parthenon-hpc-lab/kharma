@@ -199,17 +199,18 @@ struct MinkowskiGeom {
 };
 
 /**
- * Pick the geometry set once, on the host, outside any kernel:
- *   KGeometry::Dispatch(pmb->packages, [&](auto geom) {
- *       using Geom = decltype(geom);
- *       auto desc = MakePackDescriptor<..., Geom::Gcov, Geom::Gdet>(md);
- *       ...
+ * Pick the geometry set once, on the host, outside any kernel, and return what f returns:
+ *   return KGeometry::Dispatch(packages, [&](auto geom) {
+ *       return SomeTaskGeom<decltype(geom)>(md);
  *   });
+ * Keep kernels out of f itself.  Put them in a named function template (SomeTaskGeom
+ * above) and call that: CUDA does not allow a device lambda (KOKKOS_LAMBDA) to be defined
+ * inside a generic lambda.
  */
 template <typename F>
-void Dispatch(const Packages_t& packages, F&& f)
+auto Dispatch(const Packages_t& packages, F&& f)
 {
-    if (packages.Get("KGeometry")->Param<bool>("minkowski")) f(MinkowskiGeom{});
-    else                                                       f(CachedGeom{});
+    if (packages.Get("KGeometry")->Param<bool>("minkowski")) return f(MinkowskiGeom{});
+    return f(CachedGeom{});
 }
 } // namespace KGeometry

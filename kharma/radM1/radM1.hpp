@@ -199,8 +199,8 @@ KOKKOS_INLINE_FUNCTION Real calc_kscattering(
 }
 
 // Global Lorentz Factor for Radiation
-template<typename Global>
-KOKKOS_INLINE_FUNCTION Real lorentz_calc_rad(const GRCoordinates& G, const Global& P,
+template<typename GeomT, typename Global>
+KOKKOS_INLINE_FUNCTION Real lorentz_calc_rad(const GeomT& G, const Global& P,
     const VarMap& m, const int& k, const int& j, const int& i, const Loci loc)
 {
     Real qsq =
@@ -214,8 +214,8 @@ KOKKOS_INLINE_FUNCTION Real lorentz_calc_rad(const GRCoordinates& G, const Globa
 }
 
 // Global ucon for Radiation
-template<typename Global>
-KOKKOS_INLINE_FUNCTION void calc_ucon_rad(const GRCoordinates& G, const Global& P,
+template<typename GeomT, typename Global>
+KOKKOS_INLINE_FUNCTION void calc_ucon_rad(const GeomT& G, const Global& P,
     const VarMap& m, const int& k, const int& j, const int& i, const Loci loc,
     Real ucon[GR_DIM])
 {
@@ -230,8 +230,9 @@ KOKKOS_INLINE_FUNCTION void calc_ucon_rad(const GRCoordinates& G, const Global& 
 // Inside the horizon the radiation does not interact (AddSourceImplicitly skips it), so
 // its signal speeds get no optical-depth reduction there. If there is no horizon, r_hor =
 // 0
+template<typename GeomT>
 KOKKOS_INLINE_FUNCTION bool inside_horizon(
-    const GRCoordinates& G, const int& k, const int& j, const int& i, const Loci loc)
+    const GeomT& G, const int& k, const int& j, const int& i, const Loci loc)
 {
     GReal Xembed[GR_DIM];
     G.coord_embed(k, j, i, loc, Xembed);
@@ -240,8 +241,8 @@ KOKKOS_INLINE_FUNCTION bool inside_horizon(
 }
 
 // Total opacity of the state P at (k, j, i, loc), for the radiation signal speeds
-template<typename Global>
-KOKKOS_INLINE_FUNCTION Real calc_kappa_tot(const GRCoordinates& G, const Global& P,
+template<typename GeomT, typename Global>
+KOKKOS_INLINE_FUNCTION Real calc_kappa_tot(const GeomT& G, const Global& P,
     const VarMap& m_p, const FourVectors& D, const Microphysics::EOS::EOS& eos,
     const RadOpac& rad_opac, const int& k, const int& j, const int& i, const Loci loc)
 {
@@ -258,9 +259,9 @@ KOKKOS_INLINE_FUNCTION Real calc_kappa_tot(const GRCoordinates& G, const Global&
     return calc_kabs(rho, Tg, Trad, bsq, rad_opac) +
            calc_kscattering(rho, Tg, Trad, bsq, rad_opac);
 }
-
+template<typename GeomT>
 KOKKOS_INLINE_FUNCTION Real lorentz_calc_rad(
-    const GRCoordinates& G, const Real P[4], const int& j, const int& i)
+    const GeomT& G, const Real P[4], const int& j, const int& i)
 {
     Real qsq = G.gcov(Loci::center, j, i, 1, 1) * P[1] * P[1] +
                G.gcov(Loci::center, j, i, 2, 2) * P[2] * P[2] +
@@ -272,7 +273,8 @@ KOKKOS_INLINE_FUNCTION Real lorentz_calc_rad(
 }
 
 // Local ucon for Radiation
-KOKKOS_INLINE_FUNCTION void calc_ucon_rad(const GRCoordinates& G, const Real P[4],
+template<typename GeomT>
+KOKKOS_INLINE_FUNCTION void calc_ucon_rad(const GeomT& G, const Real P[4],
     const int& j, const int& i, Real ucon[GR_DIM])
 {
     const Real gamma = lorentz_calc_rad(G, P, j, i);
@@ -284,7 +286,8 @@ KOKKOS_INLINE_FUNCTION void calc_ucon_rad(const GRCoordinates& G, const Real P[4
 
 // M1 Tensor construction (Global)
 // This will give you R^mu_dir
-KOKKOS_INLINE_FUNCTION void calc_tensor(const GRCoordinates& G, const Real P[4],
+template<typename GeomT>
+KOKKOS_INLINE_FUNCTION void calc_tensor(const GeomT& G, const Real P[4],
     const int& dir, const int& j, const int& i, Real R_dir_mu[GR_DIM])
 {
     Real Erf = P[0];
@@ -302,7 +305,8 @@ KOKKOS_INLINE_FUNCTION void calc_tensor(const GRCoordinates& G, const Real P[4],
 
 // M1 Tensor construction (Global)
 // This will give you R^mu_dir
-KOKKOS_INLINE_FUNCTION void calc_tensor(const GRCoordinates& G,
+template<typename GeomT>
+KOKKOS_INLINE_FUNCTION void calc_tensor(const GeomT& G,
     const VariablePack<Real>& P, const VarMap& m_p, const int& dir, const int& k,
     const int& j, const int& i, const Loci loc, Real R_dir_mu[GR_DIM])
 {

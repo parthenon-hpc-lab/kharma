@@ -103,8 +103,8 @@ KOKKOS_FORCEINLINE_FUNCTION void calc_tensor(const Global& P, const VarMap& m_p,
  * b. fluxes in a direction (dir!=0)
  * Keep in mind loc should usually correspond to dir for perpendicuar fluxes
  */
-template<typename Global>
-KOKKOS_FORCEINLINE_FUNCTION void prim_to_flux(const GRCoordinates& G, const Global& P,
+template<typename GeomT, typename Global>
+KOKKOS_FORCEINLINE_FUNCTION void prim_to_flux(const GeomT& G, const Global& P,
     const VarMap& m_p, const FourVectors D, const EMHD::EMHD_parameters& emhd_params,
     const Microphysics::EOS::EOS& eos, const int& k, const int& j, const int& i,
     const int& dir, Real flux[MAX_VARS], const VarMap& m_u, const Loci loc = Loci::center)
@@ -190,8 +190,8 @@ KOKKOS_FORCEINLINE_FUNCTION void prim_to_flux(const GRCoordinates& G, const Glob
         flux[m_u.KTOT_ADV] = P(m_p.KTOT_ADV, k, j, i) * D.ucon[dir] * gdet;
 }
 
-template<typename Global>
-KOKKOS_FORCEINLINE_FUNCTION void prim_to_flux(const GRCoordinates& G, const Global& P,
+template<typename GeomT, typename Global>
+KOKKOS_FORCEINLINE_FUNCTION void prim_to_flux(const GeomT& G, const Global& P,
     const VarMap& m_p, const FourVectors D, const EMHD::EMHD_parameters& emhd_params,
     const Microphysics::EOS::EOS& eos, const int& k, const int& j, const int& i,
     const int dir, const Global& flux, const VarMap& m_u, const Loci loc = Loci::center)
@@ -287,8 +287,8 @@ KOKKOS_FORCEINLINE_FUNCTION void prim_to_flux(const GRCoordinates& G, const Glob
  * P->U for just the GRMHD variables, but using the full tensor.  Needed with floors and
  * in a few places
  */
-template<typename Global>
-KOKKOS_FORCEINLINE_FUNCTION void prim_to_flux_mhd(const GRCoordinates& G, const Global& P,
+template<typename GeomT, typename Global>
+KOKKOS_FORCEINLINE_FUNCTION void prim_to_flux_mhd(const GeomT& G, const Global& P,
     const VarMap& m_p, const FourVectors D, const EMHD::EMHD_parameters& emhd_params,
     const Microphysics::EOS::EOS& eos, const int& k, const int& j, const int& i,
     const int dir, const Global& flux, const VarMap& m_u, const Loci loc = Loci::center)
@@ -309,8 +309,8 @@ KOKKOS_FORCEINLINE_FUNCTION void prim_to_flux_mhd(const GRCoordinates& G, const 
  * Get the conserved (E)GRMHD variables corresponding to primitives in a zone. Equivalent
  * to prim_to_flux with dir==0
  */
-template<typename Global>
-KOKKOS_FORCEINLINE_FUNCTION void p_to_u(const GRCoordinates& G, const Global& P,
+template<typename GeomT, typename Global>
+KOKKOS_FORCEINLINE_FUNCTION void p_to_u(const GeomT& G, const Global& P,
     const VarMap& m_p, const EMHD::EMHD_parameters& emhd_params,
     const Microphysics::EOS::EOS& eos, const int& k, const int& j, const int& i,
     const Global& U, const VarMap& m_u, const Loci& loc = Loci::center)
@@ -320,8 +320,8 @@ KOKKOS_FORCEINLINE_FUNCTION void p_to_u(const GRCoordinates& G, const Global& P,
     prim_to_flux(G, P, m_p, Dtmp, emhd_params, eos, k, j, i, 0, U, m_u, loc);
 }
 
-template<typename Global>
-KOKKOS_FORCEINLINE_FUNCTION void p_to_u_mhd(const GRCoordinates& G, const Global& P,
+template<typename GeomT, typename Global>
+KOKKOS_FORCEINLINE_FUNCTION void p_to_u_mhd(const GeomT& G, const Global& P,
     const VarMap& m_p, const EMHD::EMHD_parameters& emhd_params,
     const Microphysics::EOS::EOS& eos, const int& k, const int& j, const int& i,
     const Global& U, const VarMap& m_u, const Loci& loc = Loci::center)
@@ -335,8 +335,8 @@ KOKKOS_FORCEINLINE_FUNCTION void p_to_u_mhd(const GRCoordinates& G, const Global
  * Calculate the radiation characteristic speeds.
  * Out of the package modification RADM1.
  */
-template<typename Global>
-KOKKOS_FORCEINLINE_FUNCTION void vchar_rad(const GRCoordinates& G, const Global& P,
+template<typename GeomT, typename Global>
+KOKKOS_FORCEINLINE_FUNCTION void vchar_rad(const GeomT& G, const Global& P,
     const VarMap& m, const Real& kappa_tot, const int& k, const int& j, const int& i,
     const Loci& loc, const int& dir, Real& cmax, Real& cmin)
 {
@@ -347,11 +347,11 @@ KOKKOS_FORCEINLINE_FUNCTION void vchar_rad(const GRCoordinates& G, const Global&
     if (dir == 0) {
         dx = 0.;
     } else if (dir == 1) {
-        dx = G.Dxc<1>(i);
+        dx = G.template Dxc<1>(i);
     } else if (dir == 2) {
-        dx = G.Dxc<2>(j);
+        dx = G.template Dxc<2>(j);
     } else if (dir == 3) {
-        dx = G.Dxc<3>(k);
+        dx = G.template Dxc<3>(k);
     }
 
     // tau will be kappa * sqrt(g_{dir,dir}) * dx_dir
@@ -398,8 +398,8 @@ KOKKOS_FORCEINLINE_FUNCTION void vchar_rad(const GRCoordinates& G, const Global&
 /**
  * Calculate components of magnetosonic velocity from primitive variables
  */
-template<typename Global>
-KOKKOS_FORCEINLINE_FUNCTION void vchar(const GRCoordinates& G, const Global& P,
+template<typename GeomT, typename Global>
+KOKKOS_FORCEINLINE_FUNCTION void vchar(const GeomT& G, const Global& P,
     const VarMap& m, const FourVectors& D, const Microphysics::EOS::EOS& eos,
     const EMHD::EMHD_parameters& emhd_params, const int& k, const int& j, const int& i,
     const Loci& loc, const int& dir, Real& cmax, Real& cmin)

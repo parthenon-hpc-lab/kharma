@@ -42,15 +42,22 @@
  * through it, with their bodies unchanged.  A migration bridge: delete it once the
  * physics reads the Geom types directly.
  *
- * Build it inside a kernel, one per block, from a pack made by GetGeomPack:
- *   KGeometry::Dispatch(packages, [&](auto geom) {
- *       using Geom = decltype(geom);
+* Build it inside a kernel, one per block, from a pack made by GetGeomPack.  The kernel
+ * goes in a named function template, called through Dispatch (see geom_types.hpp):
+ *   template <typename Geom>
+ *   TaskStatus SomeTaskGeom(MeshData<Real>* md) {
  *       const auto gpack = KGeometry::GetGeomPack<Geom>(md);
  *       par_for(..., KOKKOS_LAMBDA(const int b, const int k, const int j, const int i) {
  *           const auto G = KGeometry::MakePackGeom<Geom>(gpack, b);
  *           some_function(G, ...);
  *       });
- *   });
+ *       return TaskStatus::complete;
+ *   }
+ *   TaskStatus SomeTask(MeshData<Real>* md) {
+ *       return KGeometry::Dispatch(packages, [&](auto geom) {
+ *           return SomeTaskGeom<decltype(geom)>(md);
+ *       });
+ *   }
  * It holds references to the pack and to the block's coordinates.  Never build it on
  * the host and capture it, and don't keep it past the kernel iteration that built it.
  *

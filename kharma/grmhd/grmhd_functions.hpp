@@ -81,7 +81,8 @@ namespace GRMHD
 /**
  * Find gamma-factor of the fluid w.r.t. normal observer
  */
-KOKKOS_INLINE_FUNCTION Real lorentz_calc(const GRCoordinates& G, const GridVector uvec,
+template <typename GeomT>
+KOKKOS_INLINE_FUNCTION Real lorentz_calc(const GeomT& G, const GridVector uvec,
     const int& k, const int& j, const int& i, const Loci loc)
 {
 
@@ -95,7 +96,8 @@ KOKKOS_INLINE_FUNCTION Real lorentz_calc(const GRCoordinates& G, const GridVecto
 
     return m::sqrt(1. + qsq);
 }
-KOKKOS_INLINE_FUNCTION Real lorentz_calc(const GRCoordinates& G, const Real uv[NVEC],
+template <typename GeomT>
+KOKKOS_INLINE_FUNCTION Real lorentz_calc(const GeomT& G, const Real uv[NVEC],
     const int& k, const int& j, const int& i, const Loci loc)
 {
     const Real qsq = G.gcov(loc, j, i, 1, 1) * uv[V1] * uv[V1] +
@@ -108,7 +110,8 @@ KOKKOS_INLINE_FUNCTION Real lorentz_calc(const GRCoordinates& G, const Real uv[N
     return m::sqrt(1. + qsq);
 }
 // Versions for full primitives array
-KOKKOS_INLINE_FUNCTION Real lorentz_calc(const GRCoordinates& G,
+template <typename GeomT>
+KOKKOS_INLINE_FUNCTION Real lorentz_calc(const GeomT& G,
     const VariablePack<Real>& P, const VarMap& m, const int& k, const int& j,
     const int& i, const Loci& loc = Loci::center)
 {
@@ -152,7 +155,8 @@ KOKKOS_INLINE_FUNCTION void calc_tensor(const Real& rho, const Real& u, const Re
  *
  * The latter are the usual Local/Global versions for primitives arrays
  */
-KOKKOS_INLINE_FUNCTION void calc_4vecs(const GRCoordinates& G, const Real uvec[NVEC],
+template <typename GeomT>
+KOKKOS_INLINE_FUNCTION void calc_4vecs(const GeomT& G, const Real uvec[NVEC],
     const Real B_P[NVEC], const int& k, const int& j, const int& i, const Loci loc,
     FourVectors& D)
 {
@@ -174,7 +178,8 @@ KOKKOS_INLINE_FUNCTION void calc_4vecs(const GRCoordinates& G, const Real uvec[N
 
     G.lower(D.bcon, D.bcov, k, j, i, loc);
 }
-KOKKOS_INLINE_FUNCTION void calc_4vecs(const GRCoordinates& G, const GridVector uvec,
+template <typename GeomT>
+KOKKOS_INLINE_FUNCTION void calc_4vecs(const GeomT& G, const GridVector uvec,
     const GridVector B_P, const int& k, const int& j, const int& i, const Loci loc,
     FourVectors& D)
 {
@@ -197,7 +202,8 @@ KOKKOS_INLINE_FUNCTION void calc_4vecs(const GRCoordinates& G, const GridVector 
     G.lower(D.bcon, D.bcov, k, j, i, loc);
 }
 // Primitive/VarMap versions of calc_4vecs for kernels that use "packed" primitives
-KOKKOS_INLINE_FUNCTION void calc_4vecs(const GRCoordinates& G,
+template <typename GeomT>
+KOKKOS_INLINE_FUNCTION void calc_4vecs(const GeomT& G,
     const VariablePack<Real>& P, const VarMap& m, const int& k, const int& j,
     const int& i, const Loci loc, FourVectors& D)
 {

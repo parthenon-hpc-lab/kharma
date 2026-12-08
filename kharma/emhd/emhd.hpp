@@ -150,13 +150,15 @@ inline EMHD_parameters GetEMHDParameters(Packages_t& packages)
 
 #if DISABLE_EMHD
 
-KOKKOS_INLINE_FUNCTION void set_parameters(const GRCoordinates& G, const Real& rho,
+template <typename GeomT>
+KOKKOS_INLINE_FUNCTION void set_parameters(const GeomT& G, const Real& rho,
     const Real& u, const Real& qtilde, const Real& dPtilde, const Real& bsq,
     const EMHD_parameters& emhd_params, const Microphysics::EOS::EOS& eos, Real lambda[2],
     const int& j, const int& i, Real& tau, Real& chi_e, Real& nu_e)
 {}
 
-KOKKOS_INLINE_FUNCTION void set_parameters(const GRCoordinates& G,
+template <typename GeomT>
+KOKKOS_INLINE_FUNCTION void set_parameters(const GeomT& G,
     const VariablePack<Real>& P, const VarMap& m_p, const EMHD_parameters& emhd_params,
     const Microphysics::EOS::EOS& eos, const int& k, const int& j, const int& i,
     Real& tau, Real& chi_e, Real& nu_e)
@@ -177,7 +179,8 @@ KOKKOS_INLINE_FUNCTION void convert_prims_to_q_dP(const Real& q_tilde,
 /**
  * Set chi, nu, tau. Problem dependent
  */
-KOKKOS_INLINE_FUNCTION void set_parameters(const GRCoordinates& G, const Real& rho,
+template <typename GeomT>
+KOKKOS_INLINE_FUNCTION void set_parameters(const GeomT& G, const Real& rho,
     const Real& u, const Real& qtilde, const Real& dPtilde, const Real& bsq,
     const EMHD_parameters& emhd_params, const Microphysics::EOS::EOS& eos, Real lambda[2],
     const int& j, const int& i, Real& tau, Real& chi_e, Real& nu_e)
@@ -266,7 +269,8 @@ KOKKOS_INLINE_FUNCTION void set_parameters(const GRCoordinates& G, const Real& r
     }
 }
 
-KOKKOS_INLINE_FUNCTION void set_parameters(const GRCoordinates& G,
+template <typename GeomT>
+KOKKOS_INLINE_FUNCTION void set_parameters(const GeomT& G,
     const VariablePack<Real>& P, const VarMap& m_p, const EMHD_parameters& emhd_params,
     const Microphysics::EOS::EOS& eos, const int& k, const int& j, const int& i,
     Real& tau, Real& chi_e, Real& nu_e)
