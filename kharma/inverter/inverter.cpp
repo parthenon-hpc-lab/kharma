@@ -38,6 +38,7 @@
 #include "domain.hpp"
 #include "floors_functions.hpp"
 #include "flux.hpp"
+#include "geometry/pack_geom.hpp"
 #include "kharma_driver.hpp"
 #include "reductions.hpp"
 #include <stdexcept>
@@ -177,7 +178,7 @@ std::shared_ptr<KHARMAPackage> Inverter::Initialize(
  * Internal inversion fn, templated on inverter type.  Calls through to templated u_to_p
  * This is called with the correct template argument from BlockUtoP
  */
-template<Inverter::Type inverter>
+template<Inverter::Type inverter, typename Geom>
 inline void BlockPerformInversion(
     MeshBlockData<Real>* rc, IndexDomain domain, bool coarse)
 {
@@ -208,7 +209,7 @@ inline void BlockPerformInversion(
     const Real err_tol = pars.Get<Real>("err_tol");
     const int iter_max = pars.Get<int>("iter_max");
 
-    const auto& G = pmb->coords;
+    const auto gpack = KGeometry::GetGeomPack<Geom>(rc);
 
     // Notice by default, we recover variables for only the physical (interior or
     // interior-ghost) zones!  These are the only ones which are filled at our point in
@@ -221,6 +222,7 @@ inline void BlockPerformInversion(
     pmb->par_for("U_to_P", b.ks, b.ke, b.js, b.je, b.is, b.ie,
         KOKKOS_LAMBDA (const int &k, const int &j, const int &i)
         {
+            const auto G = KGeometry::MakePackGeom<Geom>(gpack, 0);
             int pflagl = Inverter::u_to_p<inverter>(
                 G, U, m_u, eos, k, j, i, P, m_p, Loci::center, iter_max, err_tol);
             pflag(0, k, j, i) = pflagl;
@@ -233,16 +235,19 @@ void Inverter::BlockUtoP(MeshBlockData<Real>* rc, IndexDomain domain, bool coars
     // e.g. onedw.hpp
     auto& type =
         rc->GetBlockPointer()->packages.Get("Inverter")->Param<Type>("inverter_type");
-    switch (type) {
-        case Type::onedw:
-            BlockPerformInversion<Type::onedw>(rc, domain, coarse);
-            break;
-        case Type::kastaun:
-            BlockPerformInversion<Type::kastaun>(rc, domain, coarse);
-            break;
-        case Type::none:
-            break;
-    }
+    KGeometry::Dispatch(rc->GetBlockPointer()->packages, [&](auto geom) {
+        using Geom = decltype(geom);
+        switch (type) {
+            case Type::onedw:
+                BlockPerformInversion<Type::onedw, Geom>(rc, domain, coarse);
+                break;
+            case Type::kastaun:
+                BlockPerformInversion<Type::kastaun, Geom>(rc, domain, coarse);
+                break;
+            case Type::none:
+                break;
+        }
+    });
 }
 
 int Inverter::CountPFlags(MeshData<Real>* md)

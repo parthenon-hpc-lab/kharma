@@ -93,7 +93,9 @@ KOKKOS_INLINE_FUNCTION Real err_eqn(const Real& gam, const Real& Bsq, const Real
  * 1D_W inverter from Ressler et al. 2006.
  */
 template<>
-KOKKOS_INLINE_FUNCTION int u_to_p<Type::onedw>(const GRCoordinates& G,
+struct UtoP<Type::onedw> {
+template<typename GeomT>
+static KOKKOS_INLINE_FUNCTION int invert(const GeomT& G,
     const VariablePack<Real>& U, const VarMap& m_u, const Microphysics::EOS::EOS& eos,
     const int& k, const int& j, const int& i, const VariablePack<Real>& P,
     const VarMap& m_p, const Loci& loc, const int& max_iterations, const Real& tol)
@@ -242,5 +244,6 @@ KOKKOS_INLINE_FUNCTION int u_to_p<Type::onedw>(const GRCoordinates& G,
 
     return static_cast<int>(Status::success);
 }
+};
 
 } // namespace Inverter

@@ -98,14 +98,25 @@ KOKKOS_INLINE_FUNCTION bool valid(T status_flag)
  * On error, will not write replacement values, leaving the previous step's values in
  * place These are fixed later, in FixUtoP
  *
- * This is the function template: implementations are filled in in their own headers.
- * Be VERY CAREFUL to define any specializations by including those headers,
+ * Implementations are specializations of the struct UtoP<inverter>, each in its own
+ * header, with a static member template invert<GeomT>.  (A struct, because C++ can't
+ * partially specialize a function template: fix the inverter, leave GeomT free.)
+ * u_to_p forwards to it, so callers write u_to_p<Type::kastaun>(G, ...) and GeomT is
+ * deduced from G.
+ * Be VERY CAREFUL to define the specializations by including those headers,
  * BEFORE you instantiate the template.
  */
 // TODO macro the arguments. Also can we set recover_velocity default false?
 template<Type inverter>
-KOKKOS_INLINE_FUNCTION int u_to_p(const GRCoordinates& G, const VariablePack<Real>& U,
+struct UtoP;
+
+template<Type inverter, typename GeomT>
+KOKKOS_INLINE_FUNCTION int u_to_p(const GeomT& G, const VariablePack<Real>& U,
     const VarMap& m_u, const Microphysics::EOS::EOS& eos, const int& k, const int& j,
     const int& i, const VariablePack<Real>& P, const VarMap& m_p, const Loci& loc,
-    const int& max_iterations, const Real& tol);
+    const int& max_iterations, const Real& tol)
+{
+    return UtoP<inverter>::invert(
+        G, U, m_u, eos, k, j, i, P, m_p, loc, max_iterations, tol);
+}
 } // namespace Inverter

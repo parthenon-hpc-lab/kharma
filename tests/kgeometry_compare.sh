@@ -81,6 +81,8 @@ parthenon/meshblock/nx3=1 b_field/implicit=false parthenon/time/nlim=10 $DOUBLE"
 parthenon/meshblock/nx1=12 parthenon/time/nlim=10 $DOUBLE"
   "sane2d_fofc|tori_2d/sane2d.par|$COMMON_GR fofc/on=true fofc/pcp=true \
 fofc/use_eh_buffer=true"
+  "sane2d_onedw|tori_2d/sane2d.par|$COMMON_GR inverter/type=onedw \
+inverter/kill_on_pflags_pct=0"
 )
 
 SUMMARY=""
