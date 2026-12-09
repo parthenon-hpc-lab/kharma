@@ -34,6 +34,7 @@
 #pragma once
 
 #include "floors.hpp"
+#include "geometry/pack_geom.hpp"
 // phoebus includes
 #include "domain.hpp"
 #include "microphysics/eos_kharma/eos_kharma.hpp"
@@ -45,7 +46,7 @@ namespace Floors
 /**
  * Template to call through to templated apply_floors
  */
-template<InjectionFrame frame>
+template<InjectionFrame frame, typename Geom>
 TaskStatus ApplyFloorsInFrame(MeshData<Real>* md, IndexDomain domain)
 {
     auto pmb0 = md->GetBlockData(0)->GetBlockPointer();
@@ -82,12 +83,15 @@ TaskStatus ApplyFloorsInFrame(MeshData<Real>* md, IndexDomain domain)
 
     const IndexRange3 b = KDomain::GetRange(md, domain);
     const IndexRange block = IndexRange{0, P.GetDim(5) - 1};
+
+    const auto gpack = KGeometry::GetGeomPack<Geom>(md);
+
     pmb0->par_for("apply_floors", block.s, block.e, b.ks, b.ke, b.js, b.je, b.is, b.ie,
         KOKKOS_LAMBDA (const int &b, const int &k, const int &j, const int &i)
         {
             if (static_cast<int>(fflag(b, 0, k, j, i)) ||
                 static_cast<int>(pflag(b, 0, k, j, i))) {
-                const auto& G = P.GetCoords(b);
+                const auto G = KGeometry::MakePackGeom<Geom>(gpack, b);
 
                 // Apply ceilings *before* floors, they are less important
                 // Generally we only use the gamma ceiling, which can help raise rho/u

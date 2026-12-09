@@ -236,7 +236,8 @@ KOKKOS_INLINE_FUNCTION void calc_4vecs(const GeomT& G,
  * Just the velocity 4-vector, in the first two styles of calc_4vecs.  For various
  * corners.
  */
-KOKKOS_INLINE_FUNCTION void calc_ucon(const GRCoordinates& G, const GridVector uvec,
+template<typename GeomT>
+KOKKOS_INLINE_FUNCTION void calc_ucon(const GeomT& G, const GridVector uvec,
     const int& k, const int& j, const int& i, const Loci loc, Real ucon[GR_DIM])
 {
     const Real gamma = lorentz_calc(G, uvec, k, j, i, loc);
@@ -246,7 +247,8 @@ KOKKOS_INLINE_FUNCTION void calc_ucon(const GRCoordinates& G, const GridVector u
     VLOOP
         ucon[v + 1] = uvec(v, k, j, i) - gamma * alpha * G.gcon(loc, j, i, 0, v + 1);
 }
-KOKKOS_INLINE_FUNCTION void calc_ucon(const GRCoordinates& G, const Real uvec[NVEC],
+template<typename GeomT>
+KOKKOS_INLINE_FUNCTION void calc_ucon(const GeomT& G, const Real uvec[NVEC],
     const int& k, const int& j, const int& i, const Loci loc, Real ucon[GR_DIM])
 {
     const Real gamma = lorentz_calc(G, uvec, k, j, i, loc);
@@ -256,8 +258,8 @@ KOKKOS_INLINE_FUNCTION void calc_ucon(const GRCoordinates& G, const Real uvec[NV
     VLOOP
         ucon[v + 1] = uvec[v] - gamma * alpha * G.gcon(loc, j, i, 0, v + 1);
 }
-template<typename Global>
-KOKKOS_INLINE_FUNCTION void calc_ucon(const GRCoordinates& G, const Global& P,
+template<typename GeomT,typename Global>
+KOKKOS_INLINE_FUNCTION void calc_ucon(const GeomT& G, const Global& P,
     const VarMap& m, const int& k, const int& j, const int& i, const Loci loc,
     Real ucon[GR_DIM])
 {
@@ -272,8 +274,8 @@ KOKKOS_INLINE_FUNCTION void calc_ucon(const GRCoordinates& G, const Global& P,
 /**
  * Global GRMHD-only "p_to_u" call: for areas where nonideal terms are *always* 0!
  */
-template<typename Global>
-KOKKOS_INLINE_FUNCTION void p_to_u(const GRCoordinates& G, const Global& P,
+template<typename GeomT, typename Global>
+KOKKOS_INLINE_FUNCTION void p_to_u(const GeomT& G, const Global& P,
     const VarMap& m_p, const Microphysics::EOS::EOS& eos, const int& k, const int& j,
     const int& i, const Global& U, const VarMap& m_u, const Loci& loc = Loci::center)
 {
@@ -309,7 +311,8 @@ KOKKOS_INLINE_FUNCTION void p_to_u(const GRCoordinates& G, const Global& P,
 /**
  * Special all-local "p_to_u" call for just MHD variables.
  */
-KOKKOS_INLINE_FUNCTION void p_to_u_mhd(const GRCoordinates& G, const Real& rho,
+template<typename GeomT>
+KOKKOS_INLINE_FUNCTION void p_to_u_mhd(const GeomT& G, const Real& rho,
     const Real& u, const Real uvec[NVEC], const Real B_P[NVEC],
     const Microphysics::EOS::EOS& eos, Real lambda[2], const int& k, const int& j,
     const int& i, Real& rho_ut, Real T[GR_DIM], const Loci loc = Loci::center)

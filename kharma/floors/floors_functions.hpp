@@ -57,7 +57,8 @@ namespace Floors
  *
  * LOCKSTEP: this function respects P and returns consistent P<->U
  */
-KOKKOS_INLINE_FUNCTION void apply_ceilings(const GRCoordinates& G,
+template<typename GeomT>
+KOKKOS_INLINE_FUNCTION void apply_ceilings(const GeomT& G,
     const VariablePack<Real>& P, const VarMap& m_p, const int& k, const int& j,
     const int& i, const Floors::Prescription& floors, const VariablePack<Real>& U,
     const VarMap& m_u, const Loci loc = Loci::center)
@@ -97,7 +98,8 @@ KOKKOS_INLINE_FUNCTION void apply_ceilings(const GRCoordinates& G,
 }
 // TODO(JWM): I don't think that we need the eos object anymore.  gamma1 is now in
 // Floors::Prescription via gamma1.
-KOKKOS_INLINE_FUNCTION int determine_floors(const GRCoordinates& G,
+template<typename GeomT>
+KOKKOS_INLINE_FUNCTION int determine_floors(const GeomT& G,
     const VariablePack<Real>& P, const VarMap& m_p, const int& k, const int& j,
     const int& i, const Floors::Prescription& floors, Real& rhoflr_max, Real& uflr_max)
 {
@@ -183,7 +185,7 @@ KOKKOS_INLINE_FUNCTION int determine_floors(const GRCoordinates& G,
 }
 
 #define FLOOR_ONE_ARGS                                                                   \
-    const GRCoordinates &G, const VariablePack<Real>&P, const VarMap &m_p,               \
+    const GeomT &G, const VariablePack<Real>&P, const VarMap &m_p,               \
         const Microphysics::EOS::EOS &eos, const Real gam, const int &k, const int &j,   \
         const int &i, const Real &rhoflr_max, const Real &uflr_max,                      \
         const VariablePack<Real>&U, const VarMap &m_u
@@ -197,10 +199,12 @@ KOKKOS_INLINE_FUNCTION int determine_floors(const GRCoordinates& G,
  * Otherwise 0.
  */
 template<InjectionFrame frame>
-KOKKOS_INLINE_FUNCTION int apply_floors(FLOOR_ONE_ARGS);
+struct ApplyFloors;
 
 template<>
-KOKKOS_INLINE_FUNCTION int apply_floors<InjectionFrame::fluid>(FLOOR_ONE_ARGS)
+struct ApplyFloors<InjectionFrame::fluid> {
+template<typename GeomT>
+static KOKKOS_INLINE_FUNCTION int apply(FLOOR_ONE_ARGS)
 {
     P(m_p.RHO, k, j, i) += m::max(0., rhoflr_max - P(m_p.RHO, k, j, i));
     P(m_p.UU, k, j, i) += m::max(0., uflr_max - P(m_p.UU, k, j, i));
@@ -208,9 +212,12 @@ KOKKOS_INLINE_FUNCTION int apply_floors<InjectionFrame::fluid>(FLOOR_ONE_ARGS)
     // Indicates no primitive variable inversion was performed
     return -1;
 }
+};
 
 template<>
-KOKKOS_INLINE_FUNCTION int apply_floors<InjectionFrame::drift>(FLOOR_ONE_ARGS)
+struct ApplyFloors<InjectionFrame::drift> {
+template<typename GeomT>
+static KOKKOS_INLINE_FUNCTION int apply(FLOOR_ONE_ARGS)
 {
     // Drift frame floors. Refer to Appendix B3 in https://doi.org/10.1093/mnras/stx364
     // (hereafter R17)
@@ -292,11 +299,14 @@ KOKKOS_INLINE_FUNCTION int apply_floors<InjectionFrame::drift>(FLOOR_ONE_ARGS)
     P(m_p.U3, k, j, i) = Dtmp.ucon[3] + (beta[3] * Dtmp.ucon[0]);
     return -1;
 }
+};
 
 // There's a way to avoid code duplication here, but it imposes more template madness
 // on everyone else by templating floors *again*, and we don't need the convex set
 template<>
-KOKKOS_INLINE_FUNCTION int apply_floors<InjectionFrame::normal_onedw>(FLOOR_ONE_ARGS)
+struct ApplyFloors<InjectionFrame::normal_onedw> {
+template<typename GeomT>
+static KOKKOS_INLINE_FUNCTION int apply(FLOOR_ONE_ARGS)
 {
     // Add the material in the normal observer frame.
     // 1. Calculate how much material we're adding.
@@ -330,9 +340,12 @@ KOKKOS_INLINE_FUNCTION int apply_floors<InjectionFrame::normal_onedw>(FLOOR_ONE_
     return Inverter::u_to_p<Inverter::Type::onedw>(
         G, U, m_u, eos, k, j, i, P, m_p, Loci::center, 8, 1e-8);
 }
+};
 
 template<>
-KOKKOS_INLINE_FUNCTION int apply_floors<InjectionFrame::normal_kastaun>(FLOOR_ONE_ARGS)
+struct ApplyFloors<InjectionFrame::normal_kastaun> {
+template<typename GeomT>
+static KOKKOS_INLINE_FUNCTION int apply(FLOOR_ONE_ARGS)
 {
     // Add the material in the normal observer frame.
     // 1. Calculate how much material we're adding.
@@ -365,10 +378,12 @@ KOKKOS_INLINE_FUNCTION int apply_floors<InjectionFrame::normal_kastaun>(FLOOR_ON
     return Inverter::u_to_p<Inverter::Type::kastaun>(
         G, U, m_u, eos, k, j, i, P, m_p, Loci::center, 25, 1e-14);
 }
+};
 
 template<>
-KOKKOS_INLINE_FUNCTION int apply_floors<InjectionFrame::normal_kastaun_eenough>(
-    FLOOR_ONE_ARGS)
+struct ApplyFloors<InjectionFrame::normal_kastaun_eenough> {
+template<typename GeomT>
+static KOKKOS_INLINE_FUNCTION int apply(FLOOR_ONE_ARGS)
 {
     // Add the material in the normal observer frame.
     // 1. Calculate our minimum viable primitive variable state
@@ -453,20 +468,37 @@ KOKKOS_INLINE_FUNCTION int apply_floors<InjectionFrame::normal_kastaun_eenough>(
     return Inverter::u_to_p<Inverter::Type::kastaun>(
         G, U, m_u, eos, k, j, i, P, m_p, Loci::center, 25, 1e-14);
 }
+};
 
 // These are implemented as special cases in the kernel in floors_impl.hpp
 // We define them here as no-ops so they resolve in the general template call-through
 template<>
-KOKKOS_INLINE_FUNCTION int apply_floors<InjectionFrame::mixed_fluid_normal>(
-    FLOOR_ONE_ARGS)
+struct ApplyFloors<InjectionFrame::mixed_fluid_normal> {
+template<typename GeomT>
+static KOKKOS_INLINE_FUNCTION int apply(FLOOR_ONE_ARGS)
 {
     return -1;
 }
+};
 template<>
-KOKKOS_INLINE_FUNCTION int apply_floors<InjectionFrame::mixed_normal_drift>(
-    FLOOR_ONE_ARGS)
+struct ApplyFloors<InjectionFrame::mixed_normal_drift> {
+template<typename GeomT>
+static KOKKOS_INLINE_FUNCTION int apply(FLOOR_ONE_ARGS)
 {
     return -1;
+}
+};
+
+/**
+ * apply_floors<frame>(G, ...) forwards to ApplyFloors<frame>::apply, with GeomT deduced
+ * from G.  A struct per frame, as for Inverter::UtoP: C++ can't partially specialize a
+ * function template.
+ */
+template<InjectionFrame frame, typename GeomT>
+KOKKOS_INLINE_FUNCTION int apply_floors(FLOOR_ONE_ARGS)
+{
+    return ApplyFloors<frame>::apply(
+        G, P, m_p, eos, gam, k, j, i, rhoflr_max, uflr_max, U, m_u);
 }
 
 // KOKKOS_INLINE_FUNCTION rho_to_slow()

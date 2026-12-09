@@ -68,6 +68,10 @@ parthenon/mesh/nx1=32 parthenon/mesh/nx2=32 parthenon/mesh/nx3=16 \
 parthenon/meshblock/nx1=16 parthenon/meshblock/nx2=16 parthenon/meshblock/nx3=8 \
 parthenon/time/nlim=5 $DOUBLE"
 
+# The floor_* cases run sane2d with each floor injection frame the default doesn't use.
+# Some frames fail inversion in many cells; don't let KHARMA quit over it.
+NOKILL="inverter/kill_on_pflags_pct=0"
+
 # name | par file | extra arguments
 CASES=(
   "bondi1d|bondi/bondi_1d.par|$COMMON_GR"
@@ -83,6 +87,12 @@ parthenon/meshblock/nx1=12 parthenon/time/nlim=10 $DOUBLE"
 fofc/use_eh_buffer=true"
   "sane2d_onedw|tori_2d/sane2d.par|$COMMON_GR inverter/type=onedw \
 inverter/kill_on_pflags_pct=0"
+  "floor_kastaun|tori_2d/sane2d.par|$COMMON_GR floors/enough_e=false $NOKILL"
+  "floor_fluid|tori_2d/sane2d.par|$COMMON_GR floors/frame=fluid $NOKILL"
+  "floor_drift|tori_2d/sane2d.par|$COMMON_GR floors/frame=drift $NOKILL"
+  "floor_mixed_fn|tori_2d/sane2d.par|$COMMON_GR floors/frame=mixed_fluid_normal \
+floors/frame_switch_r=10 $NOKILL"
+  "floor_mixed_nd|tori_2d/sane2d.par|$COMMON_GR floors/frame=mixed_normal_drift $NOKILL"
 )
 
 SUMMARY=""

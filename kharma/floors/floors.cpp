@@ -216,7 +216,10 @@ std::shared_ptr<KHARMAPackage> Floors::Initialize(
     return pkg;
 }
 
-TaskStatus Floors::ApplyInitialFloors(
+namespace Floors
+{
+template <typename Geom>
+TaskStatus ApplyInitialFloorsGeom(
     ParameterInput* pin, MeshBlockData<Real>* mbd, IndexDomain domain)
 {
     Flag("ApplyInitialFloors");
@@ -230,7 +233,7 @@ TaskStatus Floors::ApplyInitialFloors(
         std::vector<MetadataFlag>{Metadata::Conserved, Metadata::Cell}, cons_map);
     const VarMap m_u(cons_map, true), m_p(prims_map, false);
 
-    const auto& G = pmb->coords;
+    const auto gpack = KGeometry::GetGeomPack<Geom>(mbd);
 
     const auto& eos_params = pmb->packages.Get("eos")->AllParams();
     auto eos = eos_params.Get<Microphysics::EOS::EOS>("d.EOS");
@@ -275,6 +278,7 @@ TaskStatus Floors::ApplyInitialFloors(
     pmb->par_for("apply_initial_floors", b.ks, b.ke, b.js, b.je, b.is, b.ie,
         KOKKOS_LAMBDA (const int &k, const int &j, const int &i)
         {
+            const auto G = KGeometry::MakePackGeom<Geom>(gpack, 0);
             Real rhoflr_max, uflr_max;
             // Initial floors, so the radius-dependence of floors don't matter that much.
             int fflag =
@@ -305,8 +309,20 @@ TaskStatus Floors::ApplyInitialFloors(
     EndFlag();
     return TaskStatus::complete;
 }
+} // namespace Floors
 
-TaskStatus Floors::DetermineGRMHDFloors(
+TaskStatus Floors::ApplyInitialFloors(
+    ParameterInput* pin, MeshBlockData<Real>* mbd, IndexDomain domain)
+{
+    return KGeometry::Dispatch(mbd->GetBlockPointer()->packages, [&](auto geom) {
+        return ApplyInitialFloorsGeom<decltype(geom)>(pin, mbd, domain);
+    });
+}
+
+namespace Floors
+{
+template <typename Geom>
+TaskStatus DetermineGRMHDFloorsGeom(
     MeshData<Real>* md, IndexDomain domain, const Floors::Prescription& floors)
 {
     auto pmb0 = md->GetBlockData(0)->GetBlockPointer();
@@ -330,11 +346,12 @@ TaskStatus Floors::DetermineGRMHDFloors(
 
     const IndexRange3 b = KDomain::GetRange(md, domain);
     const IndexRange block = IndexRange{0, P.GetDim(5) - 1};
+    auto gpack = KGeometry::GetGeomPack<Geom>(md);
     pmb0->par_for("determine_floors", block.s, block.e, b.ks, b.ke, b.js, b.je, b.is,
         b.ie,
         KOKKOS_LAMBDA (const int &b, const int &k, const int &j, const int &i)
         {
-            const auto& G = P.GetCoords(b);
+            const auto G = KGeometry::MakePackGeom<Geom>(gpack, b);
             // The inverter might have set some floor flags, so we add to that
             // non-destructively
             fflag(b, 0, k, j, i) =
@@ -349,6 +366,15 @@ TaskStatus Floors::DetermineGRMHDFloors(
 
     return TaskStatus::complete;
 }
+} // namespace Floors
+
+TaskStatus Floors::DetermineGRMHDFloors(
+    MeshData<Real>* md, IndexDomain domain, const Floors::Prescription& floors)
+{
+    return KGeometry::Dispatch(md->GetMeshPointer()->packages, [&](auto geom) {
+        return DetermineGRMHDFloorsGeom<decltype(geom)>(md, domain, floors);
+    });
+}
 
 TaskStatus Floors::ApplyGRMHDFloors(MeshData<Real>* md, IndexDomain domain)
 {
@@ -359,24 +385,30 @@ TaskStatus Floors::ApplyGRMHDFloors(MeshData<Real>* md, IndexDomain domain)
     const Floors::Prescription floors = pars.Get<Floors::Prescription>("prescription");
     DetermineGRMHDFloors(md, domain, floors);
 
-    if (pars.Get<InjectionFrame>("frame") == InjectionFrame::normal_kastaun) {
-        return ApplyFloorsInFrame<InjectionFrame::normal_kastaun>(md, domain);
-    } else if (pars.Get<InjectionFrame>("frame") ==
-               InjectionFrame::normal_kastaun_eenough) {
-        return ApplyFloorsInFrame<InjectionFrame::normal_kastaun_eenough>(md, domain);
-    } else if (pars.Get<InjectionFrame>("frame") == InjectionFrame::normal_onedw) {
-        return ApplyFloorsInFrame<InjectionFrame::normal_onedw>(md, domain);
-    } else if (pars.Get<InjectionFrame>("frame") == InjectionFrame::fluid) {
-        return ApplyFloorsInFrame<InjectionFrame::fluid>(md, domain);
-    } else if (pars.Get<InjectionFrame>("frame") == InjectionFrame::mixed_fluid_normal) {
-        return ApplyFloorsInFrame<InjectionFrame::mixed_fluid_normal>(md, domain);
-    } else if (pars.Get<InjectionFrame>("frame") == InjectionFrame::mixed_normal_drift) {
-        return ApplyFloorsInFrame<InjectionFrame::mixed_normal_drift>(md, domain);
-    } else if (pars.Get<InjectionFrame>("frame") == InjectionFrame::drift) {
-        return ApplyFloorsInFrame<InjectionFrame::drift>(md, domain);
-    } else {
-        throw std::invalid_argument("Floors for requested frame not implemented!");
-    }
+    const InjectionFrame frame = pars.Get<InjectionFrame>("frame");
+    return KGeometry::Dispatch(pmesh->packages, [&](auto geom) {
+        using Geom = decltype(geom);
+        if (frame == InjectionFrame::normal_kastaun) {
+            return ApplyFloorsInFrame<InjectionFrame::normal_kastaun, Geom>(md, domain);
+        } else if (frame == InjectionFrame::normal_kastaun_eenough) {
+            return ApplyFloorsInFrame<InjectionFrame::normal_kastaun_eenough, Geom>(
+                md, domain);
+        } else if (frame == InjectionFrame::normal_onedw) {
+            return ApplyFloorsInFrame<InjectionFrame::normal_onedw, Geom>(md, domain);
+        } else if (frame == InjectionFrame::fluid) {
+            return ApplyFloorsInFrame<InjectionFrame::fluid, Geom>(md, domain);
+        } else if (frame == InjectionFrame::mixed_fluid_normal) {
+            return ApplyFloorsInFrame<InjectionFrame::mixed_fluid_normal, Geom>(
+                md, domain);
+        } else if (frame == InjectionFrame::mixed_normal_drift) {
+            return ApplyFloorsInFrame<InjectionFrame::mixed_normal_drift, Geom>(
+                md, domain);
+        } else if (frame == InjectionFrame::drift) {
+            return ApplyFloorsInFrame<InjectionFrame::drift, Geom>(md, domain);
+        } else {
+            throw std::invalid_argument("Floors for requested frame not implemented!");
+        }
+    });
 }
 
 TaskStatus Floors::TrackAdditions(MeshData<Real>* md, MeshData<Real>* md_save)
