@@ -38,6 +38,7 @@
 
 #include "decs.hpp"
 #include "domain.hpp"
+#include "geometry/pack_geom.hpp"
 #include "grmhd.hpp"
 #include "kharma.hpp"
 
@@ -200,12 +201,14 @@ std::shared_ptr<KHARMAPackage> Initialize(
 }
 
 // TODO template and use as a model for future
-TaskStatus MeshUtoP(MeshData<Real>* md, IndexDomain domain, bool coarse)
+template <typename Geom>
+TaskStatus MeshUtoPGeom(MeshData<Real>* md, IndexDomain domain, bool coarse)
 {
     auto pmb0 = md->GetBlockData(0)->GetBlockPointer();
 
     const auto& B_U = md->PackVariables(std::vector<std::string>{"cons.B"});
     const auto& B_P = md->PackVariables(std::vector<std::string>{"prims.B"});
+    const auto gpack = KGeometry::GetGeomPack<Geom>(md);
 
     auto bounds = coarse ? pmb0->c_cellbounds : pmb0->cellbounds;
     IndexRange ib = bounds.GetBoundsI(domain);
@@ -222,13 +225,21 @@ TaskStatus MeshUtoP(MeshData<Real>* md, IndexDomain domain, bool coarse)
                       const int& j,
                       const int& i)
         {
-            const auto& G = B_U.GetCoords(b);
+            const auto G = KGeometry::MakePackGeom<Geom>(gpack, b);
             // Update the primitive B-fields
             B_P(b, mu, k, j, i) = B_U(b, mu, k, j, i) / G.gdet(Loci::center, j, i);
         });
     return TaskStatus::complete;
 }
-TaskStatus BlockUtoP(MeshBlockData<Real>* rc, IndexDomain domain, bool coarse)
+TaskStatus MeshUtoP(MeshData<Real>* md, IndexDomain domain, bool coarse)
+{
+    return KGeometry::Dispatch(md->GetMeshPointer()->packages, [&](auto geom) {
+        return MeshUtoPGeom<decltype(geom)>(md, domain, coarse);
+    });
+}
+
+template <typename Geom>
+TaskStatus BlockUtoPGeom(MeshBlockData<Real>* rc, IndexDomain domain, bool coarse)
 {
     auto pmb = rc->GetBlockPointer();
 
@@ -237,7 +248,7 @@ TaskStatus BlockUtoP(MeshBlockData<Real>* rc, IndexDomain domain, bool coarse)
 
     if (B_U.GetDim(4) == 0 || B_P.GetDim(4) == 0) return TaskStatus::complete;
 
-    const auto& G = pmb->coords;
+    const auto gpack = KGeometry::GetGeomPack<Geom>(rc);
 
     auto bounds = coarse ? pmb->c_cellbounds : pmb->cellbounds;
     const IndexRange ib = bounds.GetBoundsI(domain);
@@ -248,18 +259,27 @@ TaskStatus BlockUtoP(MeshBlockData<Real>* rc, IndexDomain domain, bool coarse)
     pmb->par_for("UtoP_B_FluxCT_Block", vec.s, vec.e, kb.s, kb.e, jb.s, jb.e, ib.s, ib.e,
                  KOKKOS_LAMBDA(const int& mu, const int& k, const int& j, const int& i)
         {
+            const auto G = KGeometry::MakePackGeom<Geom>(gpack, 0);
             // Update the primitive B-fields
             B_P(mu, k, j, i) = B_U(mu, k, j, i) / G.gdet(Loci::center, j, i);
         });
     return TaskStatus::complete;
 }
+TaskStatus BlockUtoP(MeshBlockData<Real>* rc, IndexDomain domain, bool coarse)
+{
+    return KGeometry::Dispatch(rc->GetBlockPointer()->packages, [&](auto geom) {
+        return BlockUtoPGeom<decltype(geom)>(rc, domain, coarse);
+    });
+}
 
-void MeshPtoU(MeshData<Real>* md, IndexDomain domain, bool coarse)
+template <typename Geom>
+void MeshPtoUGeom(MeshData<Real>* md, IndexDomain domain, bool coarse)
 {
     auto pmb0 = md->GetBlockData(0)->GetBlockPointer();
 
     const auto& B_U = md->PackVariables(std::vector<std::string>{"cons.B"});
     const auto& B_P = md->PackVariables(std::vector<std::string>{"prims.B"});
+    const auto gpack = KGeometry::GetGeomPack<Geom>(md);
 
     auto bounds = coarse ? pmb0->c_cellbounds : pmb0->cellbounds;
     IndexRange ib = bounds.GetBoundsI(domain);
@@ -276,19 +296,27 @@ void MeshPtoU(MeshData<Real>* md, IndexDomain domain, bool coarse)
                       const int& j,
                       const int& i)
         {
-            const auto& G = B_U.GetCoords(b);
+            const auto G = KGeometry::MakePackGeom<Geom>(gpack, b);
             // Update the primitive B-fields
             B_U(b, mu, k, j, i) = B_P(b, mu, k, j, i) * G.gdet(Loci::center, j, i);
         });
 }
-void BlockPtoU(MeshBlockData<Real>* rc, IndexDomain domain, bool coarse)
+void MeshPtoU(MeshData<Real>* md, IndexDomain domain, bool coarse)
+{
+    KGeometry::Dispatch(md->GetMeshPointer()->packages, [&](auto geom) {
+        MeshPtoUGeom<decltype(geom)>(md, domain, coarse);
+    });
+}
+
+template <typename Geom>
+void BlockPtoUGeom(MeshBlockData<Real>* rc, IndexDomain domain, bool coarse)
 {
     auto pmb = rc->GetBlockPointer();
 
     auto B_U = rc->PackVariables(std::vector<std::string>{"cons.B"});
     auto B_P = rc->PackVariables(std::vector<std::string>{"prims.B"});
 
-    const auto& G = pmb->coords;
+    const auto gpack = KGeometry::GetGeomPack<Geom>(rc);
 
     auto bounds = coarse ? pmb->c_cellbounds : pmb->cellbounds;
     const IndexRange ib = bounds.GetBoundsI(domain);
@@ -299,9 +327,16 @@ void BlockPtoU(MeshBlockData<Real>* rc, IndexDomain domain, bool coarse)
     pmb->par_for("PtoU_B_FluxCT_Block", vec.s, vec.e, kb.s, kb.e, jb.s, jb.e, ib.s, ib.e,
                  KOKKOS_LAMBDA(const int& mu, const int& k, const int& j, const int& i)
         {
+            const auto G = KGeometry::MakePackGeom<Geom>(gpack, 0);
             // Update the conserved B-fields
             B_U(mu, k, j, i) = B_P(mu, k, j, i) * G.gdet(Loci::center, j, i);
         });
+}
+void BlockPtoU(MeshBlockData<Real>* rc, IndexDomain domain, bool coarse)
+{
+    KGeometry::Dispatch(rc->GetBlockPointer()->packages, [&](auto geom) {
+        BlockPtoUGeom<decltype(geom)>(rc, domain, coarse);
+    });
 }
 
 void FixFlux(MeshData<Real>* md)

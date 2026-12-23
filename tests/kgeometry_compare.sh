@@ -106,6 +106,7 @@ boundaries/outer_x2=transmitting boundaries/excise_polar_flux=true"
 boundaries/cancel_U3_outer_x2=true boundaries/cancel_T3_inner_x2=true \
 boundaries/cancel_T3_outer_x2=true"
   "sane2d_wind|tori_2d/sane2d.par|$COMMON_GR wind/on=true parthenon/time/start_dt_light=true"
+  "sane2d_fluxct|tori_2d/sane2d.par|$COMMON_GR b_field/solver=flux_ct"
 )
 
 SUMMARY=""
