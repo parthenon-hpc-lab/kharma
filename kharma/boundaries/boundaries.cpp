@@ -41,6 +41,7 @@
 #include "flux_functions.hpp"
 #include "grmhd_functions.hpp"
 #include "kharma.hpp"
+#include "geometry/pack_geom.hpp"
 #include "pack.hpp"
 #include "radm1/bondi_rad.hpp"
 #include "reductions.hpp"
@@ -702,11 +703,14 @@ void KBoundaries::ApplyBoundary(
     EndFlag();
 }
 
-void KBoundaries::CheckInflow(
+namespace KBoundaries
+{
+template <typename Geom>
+void CheckInflowGeom(
     std::shared_ptr<MeshBlockData<Real>>& rc, IndexDomain domain, bool coarse)
 {
     auto pmb = rc->GetBlockPointer();
-    const auto& G = pmb->coords;
+    const auto gpack = KGeometry::GetGeomPack<Geom>(rc.get());
 
     PackIndexMap prims_map;
     auto P = GRMHD::PackMHDPrims(rc.get(), prims_map, coarse);
@@ -718,6 +722,7 @@ void KBoundaries::CheckInflow(
                        KOKKOS_LAMBDA(const int& p, const int& k, const int& j,
                                      const int& i)
         {
+            const auto G = KGeometry::MakePackGeom<Geom>(gpack, 0);
             KBoundaries::check_inflow(G, P, domain, m_p.U1, k, j, i);
         });
     if (pmb->packages.AllPackages().count("RadM1")) {
@@ -729,12 +734,25 @@ void KBoundaries::CheckInflow(
             false,
             KOKKOS_LAMBDA(const int& p, const int& k, const int& j, const int& i)
             {
+                const auto G = KGeometry::MakePackGeom<Geom>(gpack, 0);
                 KBoundaries::check_inflow(G, Prad, domain, iu1_rad, k, j, i);
             });
     }
 }
+} // namespace KBoundaries
 
-TaskStatus KBoundaries::FixFlux(MeshData<Real>* md)
+void KBoundaries::CheckInflow(
+    std::shared_ptr<MeshBlockData<Real>>& rc, IndexDomain domain, bool coarse)
+{
+    KGeometry::Dispatch(rc->GetBlockPointer()->packages, [&](auto geom) {
+        CheckInflowGeom<decltype(geom)>(rc, domain, coarse);
+    });
+}
+
+namespace KBoundaries
+{
+template <typename Geom>
+TaskStatus FixFluxGeom(MeshData<Real>* md)
 {
     auto pmesh = md->GetMeshPointer();
     auto pmb0 = md->GetBlockData(0)->GetBlockPointer();
@@ -869,7 +887,7 @@ TaskStatus KBoundaries::FixFlux(MeshData<Real>* md)
 
                     const EMHD::EMHD_parameters& emhd_params =
                         EMHD::GetEMHDParameters(pmb->packages);
-                    const auto& G = pmb->coords;
+                    const auto gpack = KGeometry::GetGeomPack<Geom>(rc.get());
                     const int nvar = F.GetDim(4);
                     // Loci "outer" and "inner" refer to right and left.
                     // At right edge, our "outer" toward domain is Loci "inner" as in left
@@ -887,6 +905,7 @@ TaskStatus KBoundaries::FixFlux(MeshData<Real>* md)
                         b.ie,
                         KOKKOS_LAMBDA(const int& k, const int& j, const int& i)
                         {
+                            const auto G = KGeometry::MakePackGeom<Geom>(gpack, 0);
                             // Leftover Pl/Pr from X3DIR flux calculation!
                             const int jn = (binner) ? j + 1 : j - 1;
                             PLOOP
@@ -947,6 +966,7 @@ TaskStatus KBoundaries::FixFlux(MeshData<Real>* md)
                         b.ie,
                         KOKKOS_LAMBDA(const int& k, const int& j, const int& i)
                         {
+                            const auto G = KGeometry::MakePackGeom<Geom>(gpack, 0);
                             // Face i,j,k borders cell with same index and 1 left with
                             // index:
                             int kk = (bdir == 3) ? k - 1 : k;
@@ -1056,8 +1076,20 @@ TaskStatus KBoundaries::FixFlux(MeshData<Real>* md)
 
     return TaskStatus::complete;
 }
+} // namespace KBoundaries
 
-void KBoundaries::AddSource(MeshData<Real>* md, MeshData<Real>* mdudt, IndexDomain domain)
+TaskStatus KBoundaries::FixFlux(MeshData<Real>* md)
+{
+    auto& packages = md->GetBlockData(0)->GetBlockPointer()->packages;
+    return KGeometry::Dispatch(packages, [&](auto geom) {
+        return FixFluxGeom<decltype(geom)>(md);
+    });
+}
+
+namespace KBoundaries
+{
+template <typename Geom>
+void AddSourceGeom(MeshData<Real>* md, MeshData<Real>* mdudt, IndexDomain domain)
 {
     // Note we're ignoring "domain," we just add the "source" where it's needed next to
     // the pole
@@ -1101,7 +1133,7 @@ void KBoundaries::AddSource(MeshData<Real>* md, MeshData<Real>* mdudt, IndexDoma
                     // not adjust it here.
                     auto& dUdt = rc->PackVariables(
                         {Metadata::GetUserFlag("HD"), Metadata::WithFluxes});
-                    const auto& G = pmb->coords;
+                    const auto gpack = KGeometry::GetGeomPack<Geom>(rc.get());
                     const Loci loc = (binner) ? Loci::outer_half : Loci::inner_half;
 
                     pmb->par_for("normalize_excised_flux_" + bname, 0, dUdt.GetDim(4) - 1,
@@ -1111,6 +1143,7 @@ void KBoundaries::AddSource(MeshData<Real>* md, MeshData<Real>* mdudt, IndexDoma
                                       const int& j,
                                       const int& i)
                         {
+                            const auto G = KGeometry::MakePackGeom<Geom>(gpack, 0);
                             // Factor of 2 because cell is half-size in fluxdiv
                             // gdet factors move conserved vars at outer cell to the
                             // center
@@ -1121,4 +1154,12 @@ void KBoundaries::AddSource(MeshData<Real>* md, MeshData<Real>* mdudt, IndexDoma
             }
         }
     }
+}
+} // namespace KBoundaries
+
+void KBoundaries::AddSource(MeshData<Real>* md, MeshData<Real>* mdudt, IndexDomain domain)
+{
+    KGeometry::Dispatch(mdudt->GetMeshPointer()->packages, [&](auto geom) {
+        AddSourceGeom<decltype(geom)>(md, mdudt, domain);
+    });
 }

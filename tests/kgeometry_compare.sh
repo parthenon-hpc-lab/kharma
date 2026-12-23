@@ -68,6 +68,13 @@ parthenon/mesh/nx1=32 parthenon/mesh/nx2=32 parthenon/mesh/nx3=16 \
 parthenon/meshblock/nx1=16 parthenon/meshblock/nx2=16 parthenon/meshblock/nx3=8 \
 parthenon/time/nlim=5 $DOUBLE"
 
+# 3D polar boundary cases: transmitting X2 boundaries need all of X3 in one block
+POLAR_3D="coordinates/connection_average_points=3 coordinates/correct_connections=true \
+coordinates/r_in=1.0 coordinates/r_out=50 \
+parthenon/mesh/nx1=32 parthenon/mesh/nx2=32 parthenon/mesh/nx3=16 \
+parthenon/meshblock/nx1=16 parthenon/meshblock/nx2=16 parthenon/meshblock/nx3=16 \
+parthenon/time/nlim=5 $DOUBLE"
+
 # The floor_* cases run sane2d with each floor injection frame the default doesn't use.
 # Some frames fail inversion in many cells; don't let KHARMA quit over it.
 NOKILL="inverter/kill_on_pflags_pct=0"
@@ -93,6 +100,11 @@ inverter/kill_on_pflags_pct=0"
   "floor_mixed_fn|tori_2d/sane2d.par|$COMMON_GR floors/frame=mixed_fluid_normal \
 floors/frame_switch_r=10 $NOKILL"
   "floor_mixed_nd|tori_2d/sane2d.par|$COMMON_GR floors/frame=mixed_normal_drift $NOKILL"
+  "sane3d_excise|tori_3d/sane.par|$POLAR_3D boundaries/inner_x2=transmitting \
+boundaries/outer_x2=transmitting boundaries/excise_polar_flux=true"
+  "sane3d_cancel|tori_3d/sane.par|$POLAR_3D boundaries/cancel_U3_inner_x2=true \
+boundaries/cancel_U3_outer_x2=true boundaries/cancel_T3_inner_x2=true \
+boundaries/cancel_T3_outer_x2=true"
   "sane2d_wind|tori_2d/sane2d.par|$COMMON_GR wind/on=true parthenon/time/start_dt_light=true"
 )
 

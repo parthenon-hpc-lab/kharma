@@ -646,7 +646,8 @@ TaskStatus PostStepDiagnostics(const SimTime& tm, MeshData<Real>* md)
     return TaskStatus::complete;
 }
 
-void CancelBoundaryU3(MeshBlockData<Real>* rc, IndexDomain domain, bool coarse)
+template <typename Geom>
+void CancelBoundaryU3Geom(MeshBlockData<Real>* rc, IndexDomain domain, bool coarse)
 {
     // We're sometimes called on coarse buffers with or without AMR.
     // Use of transmitting polar conditions when coarse buffers matter (e.g., refinement
@@ -671,7 +672,7 @@ void CancelBoundaryU3(MeshBlockData<Real>* rc, IndexDomain domain, bool coarse)
         std::vector<MetadataFlag>{Metadata::Conserved, Metadata::Cell}, cons_map);
     const VarMap m_u(cons_map, true), m_p(prims_map, false);
 
-    const auto& G = pmb->coords;
+    const auto gpack = KGeometry::GetGeomPack<Geom>(rc);
     const auto& eos_params = pmb->packages.Get("eos")->AllParams();
     auto eos = eos_params.Get<Microphysics::EOS::EOS>("d.EOS");
 
@@ -689,6 +690,7 @@ void CancelBoundaryU3(MeshBlockData<Real>* rc, IndexDomain domain, bool coarse)
         pmb->exec_space, 0, 1, b.is, b.ie,
         KOKKOS_LAMBDA(parthenon::team_mbr_t member, const int& i)
         {
+            const auto G = KGeometry::MakePackGeom<Geom>(gpack, 0);
             if (!sync_prims) {
                 // Recover primitive GRMHD variables to sync them
                 parthenon::par_for_inner(member, bi.ks, bi.ke,
@@ -730,7 +732,15 @@ void CancelBoundaryU3(MeshBlockData<Real>* rc, IndexDomain domain, bool coarse)
         });
 }
 
-void CancelBoundaryT3(MeshBlockData<Real>* rc, IndexDomain domain, bool coarse)
+void CancelBoundaryU3(MeshBlockData<Real>* rc, IndexDomain domain, bool coarse)
+{
+    KGeometry::Dispatch(rc->GetBlockPointer()->packages, [&](auto geom) {
+        CancelBoundaryU3Geom<decltype(geom)>(rc, domain, coarse);
+    });
+}
+
+template <typename Geom>
+void CancelBoundaryT3Geom(MeshBlockData<Real>* rc, IndexDomain domain, bool coarse)
 {
     // We're sometimes called on coarse buffers with or without AMR.
     // Use of transmitting polar conditions when coarse buffers matter (e.g., refinement
@@ -755,7 +765,7 @@ void CancelBoundaryT3(MeshBlockData<Real>* rc, IndexDomain domain, bool coarse)
         std::vector<MetadataFlag>{Metadata::Conserved, Metadata::Cell}, cons_map);
     const VarMap m_u(cons_map, true), m_p(prims_map, false);
 
-    const auto& G = pmb->coords;
+    const auto gpack = KGeometry::GetGeomPack<Geom>(rc);
 
     const auto& eos_params = pmb->packages.Get("eos")->AllParams();
     auto eos = eos_params.Get<Microphysics::EOS::EOS>("d.EOS");
@@ -774,6 +784,7 @@ void CancelBoundaryT3(MeshBlockData<Real>* rc, IndexDomain domain, bool coarse)
         pmb->exec_space, 0, 1, b.is, b.ie,
         KOKKOS_LAMBDA(parthenon::team_mbr_t member, const int& i)
         {
+            const auto G = KGeometry::MakePackGeom<Geom>(gpack, 0);
             if (sync_prims) {
                 parthenon::par_for_inner(member, bi.ks, bi.ke,
                     [&](const int& k)
@@ -806,7 +817,15 @@ void CancelBoundaryT3(MeshBlockData<Real>* rc, IndexDomain domain, bool coarse)
         });
 }
 
-void UpdateAveragedCtop(MeshData<Real>* md)
+void CancelBoundaryT3(MeshBlockData<Real>* rc, IndexDomain domain, bool coarse)
+{
+    KGeometry::Dispatch(rc->GetBlockPointer()->packages, [&](auto geom) {
+        CancelBoundaryT3Geom<decltype(geom)>(rc, domain, coarse);
+    });
+}
+
+template <typename Geom>
+void UpdateAveragedCtopGeom(MeshData<Real>* md)
 {
     auto pmesh = md->GetMeshPointer();
     // if (pmesh->packages.AllPackages().count("B_CT"))
@@ -844,7 +863,7 @@ void UpdateAveragedCtop(MeshData<Real>* md)
                     const auto& cmin =
                         rc->PackVariables(std::vector<std::string>{"Flux.cmin"});
 
-                    const auto& G = pmb->coords;
+                    const auto gpack = KGeometry::GetGeomPack<Geom>(rc.get());
                     const Floors::Prescription floors =
                         pmb->packages.Get("Floors")->Param<Floors::Prescription>(
                             "prescription");
@@ -864,6 +883,7 @@ void UpdateAveragedCtop(MeshData<Real>* md)
                     pmb->par_for("update_ctop_in_averaged", b.ks, b.ke, b.is, b.ie,
                         KOKKOS_LAMBDA(const int& k, const int& i)
                         {
+                            const auto G = KGeometry::MakePackGeom<Geom>(gpack, 0);
                             FourVectors Dtmp;
                             GRMHD::calc_4vecs(G, P, m_p, k, jf, i, Loci::center, Dtmp);
                             // Remember our 'cmin' array stores *positive* values!
@@ -882,6 +902,13 @@ void UpdateAveragedCtop(MeshData<Real>* md)
             }
         }
     }
+}
+
+void UpdateAveragedCtop(MeshData<Real>* md)
+{
+    KGeometry::Dispatch(md->GetMeshPointer()->packages, [&](auto geom) {
+        UpdateAveragedCtopGeom<decltype(geom)>(md);
+    });
 }
 
 } // namespace GRMHD

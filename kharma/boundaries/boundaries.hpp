@@ -104,7 +104,8 @@ void CheckInflow(
 /**
  * Check for velocity toward the simulation domain in a zone, and eliminate it.
  */
-KOKKOS_INLINE_FUNCTION void check_inflow(const GRCoordinates& G,
+template<typename GeomT>
+KOKKOS_INLINE_FUNCTION void check_inflow(const GeomT& G,
     const VariablePack<Real>& P, const IndexDomain domain, const int& index_u1,
     const int& k, const int& j, const int& i)
 {
