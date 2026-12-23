@@ -114,6 +114,9 @@ emhd/stability_limits=true $DOUBLE"
   "rad_floors|radM1/bondi_rad/bondi_rad1.par|parthenon/mesh/nx1=48 \
 parthenon/meshblock/nx1=12 parthenon/time/nlim=10 floors/disable_floors=false \
 radM1/u_rad_floor=1e-12 $DOUBLE"
+  "rad_torus2d|radM1/rad_fmtorus_2d.par|parthenon/mesh/nx1=128 parthenon/mesh/nx2=64 \
+parthenon/meshblock/nx1=64 parthenon/meshblock/nx2=32 parthenon/time/nlim=10 \
+opac/tops_table_file=$KHARMA_DIR/opac_table/solar_opac.sp5 $DOUBLE"
 )
 
 SUMMARY=""

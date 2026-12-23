@@ -634,7 +634,10 @@ TaskStatus RadM1::CalcKappa(MeshData<Real>* md)
     });
 }
 
-void RadM1::AddSourceImplicitly(
+namespace RadM1
+{
+template <typename Geom>
+void AddSourceImplicitlyGeom(
     MeshData<Real>* md_sub_init, MeshData<Real>* md_flux_src, IndexDomain domain)
 {
     using SIS = StatusImplicitStep;
@@ -669,7 +672,7 @@ void RadM1::AddSourceImplicitly(
         auto eos = eos_params.Get<Microphysics::EOS::EOS>("d.EOS");
         const RadOpac rad_opac = GetRadOpac(pmb->packages);
 
-        const auto& G = pmb->coords;
+        const auto gpack = KGeometry::GetGeomPack<Geom>(pmb_data.get());
 
         PackIndexMap prims_map, cons_map;
         auto P_init_substep =
@@ -817,6 +820,7 @@ void RadM1::AddSourceImplicitly(
         auto build_star = KOKKOS_LAMBDA(const int k, const int j, const int i,
             Real U_save[9], Real P_save[9], Real B_save[3], Real PB_save[3]) -> bool
         {
+            const auto G = KGeometry::MakePackGeom<Geom>(gpack, 0);
             const int iug[4] = {m_u.UU, m_u.U1, m_u.U2, m_u.U3};
             const int iur[4] = {m_u.UU_RAD, m_u.U1_RAD, m_u.U2_RAD, m_u.U3_RAD};
             const int ifx[5] = {m_u.RHO, m_u.UU, m_u.U1, m_u.U2, m_u.U3};
@@ -1026,6 +1030,7 @@ void RadM1::AddSourceImplicitly(
         pmb->par_for("RadM1_Implicit_Setup", kb.s, kb.e, jb.s, jb.e, ib.s, ib.e,
             KOKKOS_LAMBDA (const int &k, const int &j, const int &i)
             {
+                const auto G = KGeometry::MakePackGeom<Geom>(gpack, 0);
                 for (int n = 0; n < 3; n++) solver_count(n, k, j, i) = 0.;
                 for (int n = 0; n < 5; n++)
                     if (stage == 1) imex_src(n, k, j, i) = 0.0;
@@ -1073,6 +1078,7 @@ void RadM1::AddSourceImplicitly(
 
                 Real dS[5] = {0., 0., 0., 0., 0.};
                 int nit = 0;
+                const auto G = KGeometry::MakePackGeom<Geom>(gpack, 0);
                 const int rflagl = solve_4d_pmhd(G, P_init_substep, m_p, m_u, k, j, i,
                     dt_impl, eos, src_rootfind_eps, src_rootfind_tol,
                     short_try ? pmhd_maxiter_after_ff : pmhd_maxiter, rad_opac, pflag,
@@ -1129,6 +1135,7 @@ void RadM1::AddSourceImplicitly(
                 Real dS[5] = {0., 0., 0., 0., 0.};
                 int nit = 0;
                 int why = 0;
+                const auto G = KGeometry::MakePackGeom<Geom>(gpack, 0);
                 const int rflagl = solve_4d_pmhd_ff(G, P_init_substep, m_p, k, j, i,
                     dt_impl, eos, src_rootfind_tol, ff_maxiter, rad_opac, U_entry, dS,
                     &nit, &why, ff_eq_guess, prad_fallback ? 0. : accept_tol);
@@ -1187,6 +1194,7 @@ void RadM1::AddSourceImplicitly(
 
                 Real dS[5] = {0., 0., 0., 0., 0.};
                 int nit = 0;
+                const auto G = KGeometry::MakePackGeom<Geom>(gpack, 0);
                 int rflagl = solve_4d_prad(G, U_init_substep, P_init_substep, m_p, m_u, k,
                     j, i, dt_impl, eos, src_rootfind_eps, src_rootfind_tol,
                     src_rootfind_maxiter, rad_opac, pflag, rinvflag, U_entry, dS, &nit);
@@ -1214,6 +1222,15 @@ void RadM1::AddSourceImplicitly(
                 restore(k, j, i, U_save, P_save, B_save, PB_save);
             });
     }
+}
+} // namespace RadM1
+
+void RadM1::AddSourceImplicitly(
+    MeshData<Real>* md_sub_init, MeshData<Real>* md_flux_src, IndexDomain domain)
+{
+    KGeometry::Dispatch(md_sub_init->GetMeshPointer()->packages, [&](auto geom) {
+        AddSourceImplicitlyGeom<decltype(geom)>(md_sub_init, md_flux_src, domain);
+    });
 }
 
 TaskStatus RadM1::PostStepDiagnostics(const SimTime& tm, MeshData<Real>* md)
