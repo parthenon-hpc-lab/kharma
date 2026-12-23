@@ -111,6 +111,9 @@ boundaries/cancel_T3_outer_x2=true"
 parthenon/mesh/nx3=1 parthenon/meshblock/nx1=8 parthenon/meshblock/nx2=8 \
 parthenon/meshblock/nx3=1 b_field/implicit=false parthenon/time/nlim=10 \
 emhd/stability_limits=true $DOUBLE"
+  "rad_floors|radM1/bondi_rad/bondi_rad1.par|parthenon/mesh/nx1=48 \
+parthenon/meshblock/nx1=12 parthenon/time/nlim=10 floors/disable_floors=false \
+radM1/u_rad_floor=1e-12 $DOUBLE"
 )
 
 SUMMARY=""

@@ -35,6 +35,7 @@
 
 #include "domain.hpp"
 #include "floors_functions.hpp"
+#include "geometry/pack_geom.hpp"
 #include "inverter.hpp"
 #include "kharma.hpp"
 #include "kharma_driver.hpp"
@@ -262,10 +263,13 @@ std::shared_ptr<KHARMAPackage> RadM1::Initialize(
     return pkg;
 }
 
-void RadM1::ApplyRadM1Floors(MeshBlockData<Real>* rc, IndexDomain domain)
+namespace RadM1
+{
+template <typename Geom>
+void ApplyRadM1FloorsGeom(MeshBlockData<Real>* rc, IndexDomain domain)
 {
     auto pmb = rc->GetBlockPointer();
-    const auto& G = pmb->coords;
+    const auto gpack = KGeometry::GetGeomPack<Geom>(rc);
     auto& params = pmb->packages.Get("RadM1")->AllParams();
 
     const Real erad_floor = params.Get<Real>("u_rad_floor");
@@ -290,6 +294,7 @@ void RadM1::ApplyRadM1Floors(MeshBlockData<Real>* rc, IndexDomain domain)
     pmb->par_for("ApplyRadM1Floors", kb.s, kb.e, jb.s, jb.e, ib.s, ib.e,
         KOKKOS_LAMBDA (const int &k, const int &j, const int &i)
         {
+            const auto G = KGeometry::MakePackGeom<Geom>(gpack, 0);
             // Inside the horizon too, only the floor (no reset to it)
             if (P(m_p.UU_RAD, k, j, i) < erad_floor) {
                 P(m_p.UU_RAD, k, j, i) = erad_floor;
@@ -310,11 +315,22 @@ void RadM1::ApplyRadM1Floors(MeshBlockData<Real>* rc, IndexDomain domain)
             }
         });
 }
+} // namespace RadM1
 
-TaskStatus RadM1::BlockPtoU(MeshBlockData<Real>* rc, IndexDomain domain, bool coarse)
+void RadM1::ApplyRadM1Floors(MeshBlockData<Real>* rc, IndexDomain domain)
+{
+    KGeometry::Dispatch(rc->GetBlockPointer()->packages, [&](auto geom) {
+        ApplyRadM1FloorsGeom<decltype(geom)>(rc, domain);
+    });
+}
+
+namespace RadM1
+{
+template <typename Geom>
+TaskStatus BlockPtoUGeom(MeshBlockData<Real>* rc, IndexDomain domain, bool coarse)
 {
     auto pmb = rc->GetBlockPointer();
-    const auto& G = pmb->coords;
+    const auto gpack = KGeometry::GetGeomPack<Geom>(rc);
 
     PackIndexMap cons_map;
     auto& U = rc->PackVariables(
@@ -331,6 +347,7 @@ TaskStatus RadM1::BlockPtoU(MeshBlockData<Real>* rc, IndexDomain domain, bool co
     pmb->par_for("RadM1_PtoU", b.ks, b.ke, b.js, b.je, b.is, b.ie,
         KOKKOS_LAMBDA (const int &k, const int &j, const int &i)
         {
+            const auto G = KGeometry::MakePackGeom<Geom>(gpack, 0);
             Real Erf = P(m_p.UU_RAD, k, j, i);
             Real uvec_radframe[4] = {0, P(m_p.U1_RAD, k, j, i), P(m_p.U2_RAD, k, j, i),
                 P(m_p.U3_RAD, k, j, i)};
@@ -362,11 +379,22 @@ TaskStatus RadM1::BlockPtoU(MeshBlockData<Real>* rc, IndexDomain domain, bool co
         });
     return TaskStatus::complete;
 }
+} // namespace RadM1
 
-TaskStatus RadM1::BlockUtoP(MeshBlockData<Real>* rc, IndexDomain domain, bool coarse)
+TaskStatus RadM1::BlockPtoU(MeshBlockData<Real>* rc, IndexDomain domain, bool coarse)
+{
+    return KGeometry::Dispatch(rc->GetBlockPointer()->packages, [&](auto geom) {
+        return BlockPtoUGeom<decltype(geom)>(rc, domain, coarse);
+    });
+}
+
+namespace RadM1
+{
+template <typename Geom>
+TaskStatus BlockUtoPGeom(MeshBlockData<Real>* rc, IndexDomain domain, bool coarse)
 {
     auto pmb = rc->GetBlockPointer();
-    const auto& G = pmb->coords;
+    const auto gpack = KGeometry::GetGeomPack<Geom>(rc);
 
     // Pack Conserved Variables (Source)
     PackIndexMap cons_map;
@@ -387,6 +415,7 @@ TaskStatus RadM1::BlockUtoP(MeshBlockData<Real>* rc, IndexDomain domain, bool co
     pmb->par_for("RadM1_UtoP", b.ks, b.ke, b.js, b.je, b.is, b.ie,
         KOKKOS_LAMBDA (const int &k, const int &j, const int &i)
         {
+            const auto G = KGeometry::MakePackGeom<Geom>(gpack, 0);
             Real Prad[4];
             Real Urad[4] = {U(m_u.UU_RAD, k, j, i), U(m_u.U1_RAD, k, j, i),
                 U(m_u.U2_RAD, k, j, i), U(m_u.U3_RAD, k, j, i)};
@@ -400,12 +429,23 @@ TaskStatus RadM1::BlockUtoP(MeshBlockData<Real>* rc, IndexDomain domain, bool co
         });
     return TaskStatus::complete;
 }
+} // namespace RadM1
 
-TaskStatus RadM1::FixRadiation(MeshBlockData<Real>* rc)
+TaskStatus RadM1::BlockUtoP(MeshBlockData<Real>* rc, IndexDomain domain, bool coarse)
+{
+    return KGeometry::Dispatch(rc->GetBlockPointer()->packages, [&](auto geom) {
+        return BlockUtoPGeom<decltype(geom)>(rc, domain, coarse);
+    });
+}
+
+namespace RadM1
+{
+template <typename Geom>
+TaskStatus FixRadiationGeom(MeshBlockData<Real>* rc)
 {
     Flag("RadM1::FixRadiation");
     auto pmb = rc->GetBlockPointer();
-    const auto& G = pmb->coords;
+    const auto gpack = KGeometry::GetGeomPack<Geom>(rc);
 
     PackIndexMap rad_prims_map;
     auto Prad = rc->PackVariables(
@@ -423,13 +463,14 @@ TaskStatus RadM1::FixRadiation(MeshBlockData<Real>* rc)
     const int impl_fail = static_cast<int>(StatusImplicitStep::failure);
 
     const Real erad_floor = pmb->packages.Get("RadM1")->Param<Real>("u_rad_floor");
-    const GReal r_hor = G.coords.get_horizon();
+    const GReal r_hor = pmb->coords.coords.get_horizon();
 
     const IndexRange3 b = KDomain::GetPhysicalRange(rc);
 
     pmb->par_for("fix_radiation", b.ks, b.ke, b.js, b.je, b.is, b.ie,
         KOKKOS_LAMBDA (const int &k, const int &j, const int &i)
         {
+            const auto G = KGeometry::MakePackGeom<Geom>(gpack, 0);
             GReal Xembed[GR_DIM];
             G.coord_embed(k, j, i, Loci::center, Xembed);
             const bool inside_horizon = r_hor > 0.0 && Xembed[1] < r_hor;
@@ -526,6 +567,14 @@ TaskStatus RadM1::FixRadiation(MeshBlockData<Real>* rc)
     EndFlag();
     return TaskStatus::complete;
 }
+} // namespace RadM1
+
+TaskStatus RadM1::FixRadiation(MeshBlockData<Real>* rc)
+{
+    return KGeometry::Dispatch(rc->GetBlockPointer()->packages, [&](auto geom) {
+        return FixRadiationGeom<decltype(geom)>(rc);
+    });
+}
 
 RadM1::RadOpac RadM1::GetRadOpac(Packages_t& packages)
 {
@@ -547,9 +596,13 @@ RadM1::RadOpac RadM1::GetRadOpac(Packages_t& packages)
     return rad_opac;
 }
 
-TaskStatus RadM1::CalcKappa(MeshData<Real>* md)
+namespace RadM1
+{
+template <typename Geom>
+TaskStatus CalcKappaGeom(MeshData<Real>* md)
 {
     auto pmb0 = md->GetBlockData(0)->GetBlockPointer();
+    const auto gpack = KGeometry::GetGeomPack<Geom>(md);
     const RadOpac rad_opac = GetRadOpac(pmb0->packages);
     const auto& eos_params = pmb0->packages.Get("eos")->AllParams();
     auto eos = eos_params.Get<Microphysics::EOS::EOS>("d.EOS");
@@ -562,7 +615,7 @@ TaskStatus RadM1::CalcKappa(MeshData<Real>* md)
     pmb0->par_for("rad_kappa", 0, P.GetDim(5) - 1, b.ks, b.ke, b.js, b.je, b.is, b.ie,
         KOKKOS_LAMBDA(const int& bl, const int& k, const int& j, const int& i)
         {
-            const auto& G = P.GetCoords(bl);
+            const auto G = KGeometry::MakePackGeom<Geom>(gpack, bl);
             FourVectors D;
             GRMHD::calc_4vecs(G, P(bl), m_p, k, j, i, Loci::center, D);
             kappa(bl, 0, k, j, i) = inside_horizon(G, k, j, i, Loci::center)
@@ -571,6 +624,14 @@ TaskStatus RadM1::CalcKappa(MeshData<Real>* md)
                                               k, j, i, Loci::center);
         });
     return TaskStatus::complete;
+}
+} // namespace RadM1
+
+TaskStatus RadM1::CalcKappa(MeshData<Real>* md)
+{
+    return KGeometry::Dispatch(md->GetMeshPointer()->packages, [&](auto geom) {
+        return CalcKappaGeom<decltype(geom)>(md);
+    });
 }
 
 void RadM1::AddSourceImplicitly(

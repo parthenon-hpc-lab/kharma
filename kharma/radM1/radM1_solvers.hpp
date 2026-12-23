@@ -64,7 +64,8 @@ KOKKOS_INLINE_FUNCTION Real compute_y_max(const Real GAMMAMAX)
     return y_old;
 }
 
-KOKKOS_INLINE_FUNCTION StatusRadiationInversion u_to_p_rad(const GRCoordinates& G,
+template <typename GeomT>
+KOKKOS_INLINE_FUNCTION StatusRadiationInversion u_to_p_rad(const GeomT& G,
     const Real U_rad[4], Real P_rad[4], const int k, const int j, const int i,
     bool* used_normal_out = nullptr, RadLimiterType type = RadLimiterType::TYPE2)
 {
@@ -237,7 +238,8 @@ KOKKOS_INLINE_FUNCTION StatusRadiationInversion u_to_p_rad(const GRCoordinates& 
     return StatusRadiationInversion::success;
 }
 
-KOKKOS_INLINE_FUNCTION void compute_covariant_fourforce(const GRCoordinates& G,
+template <typename GeomT>
+KOKKOS_INLINE_FUNCTION void compute_covariant_fourforce(const GeomT& G,
     const Real P_mhd[4], const Real P_rad[4], const Real rho, const Real B_P[NVEC],
     const Microphysics::EOS::EOS& eos, const RadOpac& rad_opac, const int k, const int j,
     const int i, Real dS[4], Real* kappa_tot_out = nullptr, Real* coupling_out = nullptr,
@@ -316,7 +318,8 @@ KOKKOS_INLINE_FUNCTION void compute_covariant_fourforce(const GRCoordinates& G,
     if (coupling_out != nullptr) *coupling_out = coupling_term;
 }
 
-KOKKOS_INLINE_FUNCTION Real calculate_energy_residual(const GRCoordinates& G,
+template <typename GeomT>
+KOKKOS_INLINE_FUNCTION Real calculate_energy_residual(const GeomT& G,
     const Real u_trial, const Real uvec_frozen[NVEC], const Real B_P[NVEC],
     const Real U_mhd_0[4], const Real U_rad_0[4], const Real rho,
     const Microphysics::EOS::EOS& eos, Real lambda[2], const RadOpac& rad_opac,
@@ -351,7 +354,8 @@ KOKKOS_INLINE_FUNCTION Real calculate_energy_residual(const GRCoordinates& G,
     return resid / scale;
 }
 
-KOKKOS_INLINE_FUNCTION StatusImplicitStep solve_radiation_1d(const GRCoordinates& G,
+template <typename GeomT>
+KOKKOS_INLINE_FUNCTION StatusImplicitStep solve_radiation_1d(const GeomT& G,
     const VariablePack<Real> P_init, const VarMap m_p, const VarMap m_u,
     const Microphysics::EOS::EOS& eos, const RadOpac& rad_opac, const int k, const int j,
     const int i, const Real dt, const double tol, const int maxiter,
@@ -520,7 +524,8 @@ KOKKOS_INLINE_FUNCTION Real calculate_error(const Real resid[4],
     return err_max;
 }
 
-KOKKOS_INLINE_FUNCTION Real rho_from_D(const GRCoordinates& G, const Real D,
+template <typename GeomT>
+KOKKOS_INLINE_FUNCTION Real rho_from_D(const GeomT& G, const Real D,
     const Real uvec[NVEC], const int k, const int j, const int i)
 {
     Real uv[NVEC] = {uvec[0], uvec[1], uvec[2]};
@@ -530,7 +535,8 @@ KOKKOS_INLINE_FUNCTION Real rho_from_D(const GRCoordinates& G, const Real D,
 }
 
 // Ideal-gas inversion keeping D, S_i and entropy Kent (Kastaun master function in mu)
-KOKKOS_INLINE_FUNCTION bool u_to_p_entropy(const GRCoordinates& G, const Real Urho,
+template <typename GeomT>
+KOKKOS_INLINE_FUNCTION bool u_to_p_entropy(const GeomT& G, const Real Urho,
     const Real Ucov[NVEC], const Real Bcons[NVEC], const Real Kent, const Real gam,
     const int k, const int j, const int i, Real& rho, Real& u, Real uvec[NVEC])
 {
@@ -582,7 +588,8 @@ KOKKOS_INLINE_FUNCTION bool u_to_p_entropy(const GRCoordinates& G, const Real Ur
            m::isfinite(uvec[1]) && m::isfinite(uvec[2]) && rho > 0. && u > 0.;
 }
 
-KOKKOS_INLINE_FUNCTION int solve_4d_pmhd(const GRCoordinates& G,
+template <typename GeomT>
+KOKKOS_INLINE_FUNCTION int solve_4d_pmhd(const GeomT& G,
     const VariablePack<Real>& P_init, const VarMap m_p, const VarMap m_u, const int k,
     const int j, const int i, const Real dt, const Microphysics::EOS::EOS& eos,
     const double src_rootfind_eps, const double src_rootfind_tol,
@@ -894,7 +901,8 @@ KOKKOS_INLINE_FUNCTION int solve_4d_pmhd(const GRCoordinates& G,
     return static_cast<int>(StatusImplicitStep::success);
 }
 
-KOKKOS_INLINE_FUNCTION Real u_equilibrium(const GRCoordinates& G, const Real P_mhd[4],
+template <typename GeomT>
+KOKKOS_INLINE_FUNCTION Real u_equilibrium(const GeomT& G, const Real P_mhd[4],
     const Real P_rad[4], const Real rho, const Microphysics::EOS::EOS& eos,
     const RadOpac& rad_opac, const int k, const int j, const int i)
 {
@@ -924,7 +932,8 @@ KOKKOS_INLINE_FUNCTION Real u_equilibrium(const GRCoordinates& G, const Real P_m
 }
 
 // Fallback for solve_4d_pmhd -> fluid-frame gas energy residual normalized by u.
-KOKKOS_INLINE_FUNCTION int solve_4d_pmhd_ff(const GRCoordinates& G,
+template <typename GeomT>
+KOKKOS_INLINE_FUNCTION int solve_4d_pmhd_ff(const GeomT& G,
     const VariablePack<Real> P_init, const VarMap m_p, const int k, const int j,
     const int i, const Real dt, const Microphysics::EOS::EOS& eos,
     const double src_rootfind_tol, const int src_rootfind_maxiter,
@@ -1217,7 +1226,8 @@ KOKKOS_INLINE_FUNCTION int solve_4d_pmhd_ff(const GRCoordinates& G,
     return static_cast<int>(StatusImplicitStep::success);
 }
 
-KOKKOS_INLINE_FUNCTION int prad_comoving_energy_residual(const GRCoordinates& G,
+template <typename GeomT>
+KOKKOS_INLINE_FUNCTION int prad_comoving_energy_residual(const GeomT& G,
     const VariablePack<Real> U_init, const VariablePack<Real> P_init, const VarMap m_p,
     const VarMap m_u, const int k, const int j, const int i,
     const Microphysics::EOS::EOS& eos, const RadOpac& rad_opac, const Real B_P[NVEC],
@@ -1275,7 +1285,8 @@ KOKKOS_INLINE_FUNCTION int prad_comoving_energy_residual(const GRCoordinates& G,
     return static_cast<int>(Inverter::Status::max_iter);
 }
 
-KOKKOS_INLINE_FUNCTION int prad_residual_at(const GRCoordinates& G,
+template <typename GeomT>
+KOKKOS_INLINE_FUNCTION int prad_residual_at(const GeomT& G,
     const VariablePack<Real> U_init, const VariablePack<Real> P_init, const VarMap m_p,
     const VarMap m_u, const int k, const int j, const int i,
     const Microphysics::EOS::EOS& eos, const RadOpac& rad_opac, const Real B_P[NVEC],
@@ -1307,7 +1318,8 @@ KOKKOS_INLINE_FUNCTION int prad_residual_at(const GRCoordinates& G,
 }
 
 // Residual at a Jacobian support point of solve_4d_prad; false if the gas inversion fails
-KOKKOS_INLINE_FUNCTION bool prad_fd_point(const GRCoordinates& G,
+template <typename GeomT>
+KOKKOS_INLINE_FUNCTION bool prad_fd_point(const GeomT& G,
     const VariablePack<Real>& U_init, const VariablePack<Real>& P_init, const VarMap m_p,
     const VarMap m_u, const int k, const int j, const int i,
     const Microphysics::EOS::EOS& eos, const RadOpac& rad_opac, const Real B_P[NVEC],
@@ -1333,7 +1345,8 @@ KOKKOS_INLINE_FUNCTION bool prad_fd_point(const GRCoordinates& G,
     return true;
 }
 
-KOKKOS_INLINE_FUNCTION int solve_4d_prad(const GRCoordinates& G,
+template <typename GeomT>
+KOKKOS_INLINE_FUNCTION int solve_4d_prad(const GeomT& G,
     const VariablePack<Real>& U_init, const VariablePack<Real>& P_init, const VarMap m_p,
     const VarMap m_u, const int k, const int j, const int i, const Real dt,
     const Microphysics::EOS::EOS& eos, const double src_rootfind_eps,
