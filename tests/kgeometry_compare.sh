@@ -93,6 +93,7 @@ inverter/kill_on_pflags_pct=0"
   "floor_mixed_fn|tori_2d/sane2d.par|$COMMON_GR floors/frame=mixed_fluid_normal \
 floors/frame_switch_r=10 $NOKILL"
   "floor_mixed_nd|tori_2d/sane2d.par|$COMMON_GR floors/frame=mixed_normal_drift $NOKILL"
+  "sane2d_wind|tori_2d/sane2d.par|$COMMON_GR wind/on=true parthenon/time/start_dt_light=true"
 )
 
 SUMMARY=""

@@ -38,6 +38,7 @@
 #include "floors.hpp"
 #include "floors_functions.hpp"
 #include "flux_functions.hpp"
+#include "geometry/pack_geom.hpp"
 #include "pack.hpp"
 #include "radM1/radM1.hpp"
 
@@ -49,7 +50,10 @@
 #define NPRIM 5
 #define PRIMLOOP for (int p = 0; p < NPRIM; ++p)
 
-TaskStatus Inverter::FixUtoP(MeshBlockData<Real>* rc)
+namespace Inverter
+{
+template <typename Geom>
+TaskStatus FixUtoPGeom(MeshBlockData<Real>* rc)
 {
     // We expect primitives all the way out to 3 ghost zones on all sides.
     // But we can only fix primitives with their neighbors.
@@ -87,7 +91,7 @@ TaskStatus Inverter::FixUtoP(MeshBlockData<Real>* rc)
 
     const IndexRange3 b = KDomain::GetPhysicalRange(rc);
 
-    const auto& G = pmb->coords;
+    const auto gpack = KGeometry::GetGeomPack<Geom>(rc);
 
     pmb->par_for("fix_U_to_P", b.ks, b.ke, b.js, b.je, b.is, b.ie,
         KOKKOS_LAMBDA (const int &k, const int &j, const int &i)
@@ -151,6 +155,7 @@ TaskStatus Inverter::FixUtoP(MeshBlockData<Real>* rc)
     pmb->par_for("fix_U_to_P_floors", b.ks, b.ke, b.js, b.je, b.is, b.ie,
         KOKKOS_LAMBDA (const int &k, const int &j, const int &i)
         {
+            const auto G = KGeometry::MakePackGeom<Geom>(gpack, 0);
             if (failed(pflag(k, j, i))) {
                 // Make sure all fixed values still abide by floors
                 // TODO Full floors instead of just geo?
@@ -167,8 +172,19 @@ TaskStatus Inverter::FixUtoP(MeshBlockData<Real>* rc)
     EndFlag();
     return TaskStatus::complete;
 }
+} // namespace Inverter
 
-TaskStatus Inverter::Backstop(MeshBlockData<Real>* rc)
+TaskStatus Inverter::FixUtoP(MeshBlockData<Real>* rc)
+{
+    return KGeometry::Dispatch(rc->GetBlockPointer()->packages, [&](auto geom) {
+        return FixUtoPGeom<decltype(geom)>(rc);
+    });
+}
+
+namespace Inverter
+{
+template <typename Geom>
+TaskStatus BackstopGeom(MeshBlockData<Real>* rc)
 {
     Flag("Inverter::Backstop");
     auto pmb = rc->GetBlockPointer();
@@ -202,7 +218,7 @@ TaskStatus Inverter::Backstop(MeshBlockData<Real>* rc)
 
     const IndexRange3 b = KDomain::GetPhysicalRange(rc);
 
-    const auto& G = pmb->coords;
+    const auto gpack = KGeometry::GetGeomPack<Geom>(rc);
 
     // Minimum internal energy to set here. Can be anything small
     // const Real umin = floors.u_min_const;
@@ -212,6 +228,7 @@ TaskStatus Inverter::Backstop(MeshBlockData<Real>* rc)
     pmb->par_for("fix_U_to_P_energy", b.ks, b.ke, b.js, b.je, b.is, b.ie,
         KOKKOS_LAMBDA (const int &k, const int &j, const int &i)
         {
+            const auto G = KGeometry::MakePackGeom<Geom>(gpack, 0);
             // Preserve/append floor flag
             int fflagl = fflag(0, k, j, i);
 
@@ -428,4 +445,12 @@ TaskStatus Inverter::Backstop(MeshBlockData<Real>* rc)
         });
     EndFlag();
     return TaskStatus::complete;
+}
+} // namespace Inverter
+
+TaskStatus Inverter::Backstop(MeshBlockData<Real>* rc)
+{
+    return KGeometry::Dispatch(rc->GetBlockPointer()->packages, [&](auto geom) {
+        return BackstopGeom<decltype(geom)>(rc);
+    });
 }

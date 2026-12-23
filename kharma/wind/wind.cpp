@@ -32,6 +32,7 @@
  *  OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  */
 #include "wind.hpp"
+#include "geometry/pack_geom.hpp"
 
 // phoebus includes
 #include "microphysics/eos_kharma/eos_kharma.hpp"
@@ -64,7 +65,10 @@ std::shared_ptr<KHARMAPackage> Wind::Initialize(
     return pkg;
 }
 
-TaskStatus Wind::AddSource(MeshData<Real>* md, MeshData<Real>* mdudt, IndexDomain domain)
+namespace Wind
+{
+template <typename Geom>
+TaskStatus AddSourceGeom(MeshData<Real>* md, MeshData<Real>* mdudt, IndexDomain domain)
 {
     // Pointers
     auto pmesh = mdudt->GetMeshPointer();
@@ -95,6 +99,8 @@ TaskStatus Wind::AddSource(MeshData<Real>* md, MeshData<Real>* mdudt, IndexDomai
     const IndexRange kb = mdudt->GetBoundsK(IndexDomain::interior);
     const IndexRange block = IndexRange{0, dUdt.GetDim(5) - 1};
 
+    auto gpack = KGeometry::GetGeomPack<Geom>(mdudt);
+
     // Set the wind via linear ramp-up with time, if enabled
     const Real current_n =
         (ramp_end > 0.0)
@@ -104,7 +110,7 @@ TaskStatus Wind::AddSource(MeshData<Real>* md, MeshData<Real>* mdudt, IndexDomai
     pmb0->par_for("add_wind", block.s, block.e, kb.s, kb.e, jb.s, jb.e, ib.s, ib.e,
         KOKKOS_LAMBDA(const int& b, const int& k, const int& j, const int& i)
         {
-            const auto& G = dUdt.GetCoords(b);
+            const auto G = KGeometry::MakePackGeom<Geom>(gpack, b);
             // Need coordinates to evaluate particle addtn rate
             // Note that makes the wind spherical-only, TODO ensure this
             GReal Xembed[GR_DIM];
@@ -136,4 +142,13 @@ TaskStatus Wind::AddSource(MeshData<Real>* md, MeshData<Real>* mdudt, IndexDomai
         });
 
     return TaskStatus::complete;
+}
+} // namespace Wind
+
+TaskStatus Wind::AddSource(MeshData<Real>* md, MeshData<Real>* mdudt, IndexDomain domain)
+{
+    auto& packages = mdudt->GetBlockData(0)->GetBlockPointer()->packages;
+    return KGeometry::Dispatch(packages, [&](auto geom) {
+        return AddSourceGeom<decltype(geom)>(md, mdudt, domain);
+    });
 }

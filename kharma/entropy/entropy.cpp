@@ -233,7 +233,6 @@ void ApplyFloors(MeshBlockData<Real>* mbd, IndexDomain domain)
 
     auto fflag = mbd->PackVariables(std::vector<std::string>{"fflag"}, prims_map);
 
-    const auto& G = pmb->coords;
 
     const Floors::Prescription floors =
         packages.Get("Floors")->Param<Floors::Prescription>("prescription");

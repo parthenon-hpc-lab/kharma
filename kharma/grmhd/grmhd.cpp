@@ -45,6 +45,7 @@
 #include "floors.hpp"
 #include "floors_functions.hpp"
 #include "flux.hpp"
+#include "geometry/pack_geom.hpp"
 #include "gr_coordinates.hpp"
 #include "grmhd_functions.hpp"
 #include "inverter.hpp"
@@ -519,7 +520,8 @@ Real EstimateTimestep(MeshData<Real>* md)
     return ndt;
 }
 
-TaskStatus UpdateCtopLight(MeshData<Real>* md)
+template<typename Geom>
+TaskStatus UpdateCtopLightGeom(MeshData<Real>* md)
 {
     Flag("UpdateCtopLight");
     auto pmb0 = md->GetBlockData(0)->GetBlockPointer();
@@ -530,10 +532,12 @@ TaskStatus UpdateCtopLight(MeshData<Real>* md)
     const IndexRange3 b = KDomain::GetRange(md, IndexDomain::interior);
     const IndexRange block = IndexRange{0, cmin.GetDim(5) - 1};
 
+    const auto gpack = KGeometry::GetGeomPack<Geom>(md);
+
     pmb0->par_for("ctop_light", block.s, block.e, b.ks, b.ke, b.js, b.je, b.is, b.ie,
         KOKKOS_LAMBDA(const int& bl, const int& k, const int& j, const int& i)
         {
-            const auto& G = cmax.GetCoords(bl);
+            const auto& G = KGeometry::MakePackGeom<Geom>(gpack, bl);
 
             for (int mu = 1; mu < GR_DIM; mu++) {
                 if (SQR(G.gcon(Loci::center, j, i, 0, mu)) -
@@ -562,6 +566,14 @@ TaskStatus UpdateCtopLight(MeshData<Real>* md)
 
     EndFlag();
     return TaskStatus::complete;
+}
+
+TaskStatus UpdateCtopLight(MeshData<Real>* md)
+{
+    auto& packages = md->GetBlockData(0)->GetBlockPointer()->packages;
+    return KGeometry::Dispatch(packages, [&](auto geom) {
+        return UpdateCtopLightGeom<decltype(geom)>(md);
+    });
 }
 
 AmrTag CheckRefinement(MeshBlockData<Real>* rc)
