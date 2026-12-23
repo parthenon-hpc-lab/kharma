@@ -38,6 +38,7 @@
 #include "entropy.hpp"
 #include "flux.hpp"
 #include "gaussian.hpp"
+#include "geometry/pack_geom.hpp"
 #include "grmhd.hpp"
 #include "kharma.hpp"
 #include "kharma_driver.hpp"
@@ -287,7 +288,8 @@ void BlockUtoP(MeshBlockData<Real>* rc, IndexDomain domain, bool coarse)
         });
 }
 
-void BlockPtoU(MeshBlockData<Real>* rc, IndexDomain domain, bool coarse)
+template <typename Geom>
+void BlockPtoUGeom(MeshBlockData<Real>* rc, IndexDomain domain, bool coarse)
 {
     auto pmb = rc->GetBlockPointer();
 
@@ -297,7 +299,7 @@ void BlockPtoU(MeshBlockData<Real>* rc, IndexDomain domain, bool coarse)
     auto& U = rc->PackVariables({Metadata::Conserved, Metadata::Cell}, cons_map);
     const VarMap m_p(prims_map, false), m_u(cons_map, true);
 
-    const auto& G = pmb->coords;
+    const auto gpack = KGeometry::GetGeomPack<Geom>(rc);
 
     auto bounds = coarse ? pmb->c_cellbounds : pmb->cellbounds;
     int is = bounds.is(domain), ie = bounds.ie(domain);
@@ -306,11 +308,19 @@ void BlockPtoU(MeshBlockData<Real>* rc, IndexDomain domain, bool coarse)
     pmb->par_for("PtoU_electrons", ks, ke, js, je, is, ie,
                  KOKKOS_LAMBDA(const int& k, const int& j, const int& i)
         {
+            const auto G = KGeometry::MakePackGeom<Geom>(gpack, 0);
             Electrons::p_to_u(G, P, m_p, k, j, i, U, m_u);
         });
 }
+void BlockPtoU(MeshBlockData<Real>* rc, IndexDomain domain, bool coarse)
+{
+    KGeometry::Dispatch(rc->GetBlockPointer()->packages, [&](auto geom) {
+        BlockPtoUGeom<decltype(geom)>(rc, domain, coarse);
+    });
+}
 
-TaskStatus ApplyElectronHeating(
+template <typename Geom>
+TaskStatus ApplyElectronHeatingGeom(
     MeshBlockData<Real>* rc_old, MeshBlockData<Real>* rc, bool generate_grf)
 {
     // Need to distinguish different electron models
@@ -324,7 +334,7 @@ TaskStatus ApplyElectronHeating(
     const VarMap m_p(prims_map, false), m_u(cons_map, true);
 
     auto pmb = rc->GetBlockPointer();
-    const auto& G = pmb->coords;
+    const auto gpack = KGeometry::GetGeomPack<Geom>(rc);
 
     const Real gamma1 = pmb->packages.Get("eos")->Param<Real>("gm1") + 1.0;
 
@@ -350,6 +360,7 @@ TaskStatus ApplyElectronHeating(
     pmb->par_for("heat_electrons", kb.s, kb.e, jb.s, jb.e, ib.s, ib.e,
         KOKKOS_LAMBDA(const int& k, const int& j, const int& i)
         {
+            const auto G = KGeometry::MakePackGeom<Geom>(gpack, 0);
             FourVectors Dtmp;
             GRMHD::calc_4vecs(G, P, m_p, k, j, i, Loci::center, Dtmp);
             Real bsq = dot(Dtmp.bcon, Dtmp.bcov);
@@ -509,7 +520,7 @@ TaskStatus ApplyElectronHeating(
     // and should be applied at the same time
     const std::string prob = pmb->packages.Get("Globals")->Param<std::string>("problem");
     if (prob == "driven_turbulence") { // Gaussian random field:
-        const auto& G = pmb->coords;
+        const auto& Gpos = pmb->coords;
         GridScalar rho = rc->Get("prims.rho").data;
         GridVector uvec = rc->Get("prims.uvec").data;
         GridVector grf_normalized = rc->Get("grf_normalized").data;
@@ -544,7 +555,7 @@ TaskStatus ApplyElectronHeating(
                 KOKKOS_LAMBDA(const int k, const int j, const int i, Real& local_result)
                 {
                     Real cell_mass =
-                        (rho(k, j, i) * G.Dxc<3>(k) * G.Dxc<2>(j) * G.Dxc<1>(i));
+                        (rho(k, j, i) * Gpos.Dxc<3>(k) * Gpos.Dxc<2>(j) * Gpos.Dxc<1>(i));
                     local_result += cell_mass * dv0[(i - 4) * Nx1 + (j - 4)];
                 },
                 mean_velocity_num0_reducer);
@@ -554,7 +565,7 @@ TaskStatus ApplyElectronHeating(
                 KOKKOS_LAMBDA(const int k, const int j, const int i, Real& local_result)
                 {
                     Real cell_mass =
-                        (rho(k, j, i) * G.Dxc<3>(k) * G.Dxc<2>(j) * G.Dxc<1>(i));
+                        (rho(k, j, i) * Gpos.Dxc<3>(k) * Gpos.Dxc<2>(j) * Gpos.Dxc<1>(i));
                     local_result += cell_mass * dv1[(i - 4) * Nx1 + (j - 4)];
                 },
                 mean_velocity_num1_reducer);
@@ -564,7 +575,7 @@ TaskStatus ApplyElectronHeating(
                 KOKKOS_LAMBDA(const int k, const int j, const int i, Real& local_result)
                 {
                     local_result +=
-                        (rho(k, j, i) * G.Dxc<3>(k) * G.Dxc<2>(j) * G.Dxc<1>(i));
+                        (rho(k, j, i) * Gpos.Dxc<3>(k) * Gpos.Dxc<2>(j) * Gpos.Dxc<1>(i));
                 },
                 tot_mass_reducer);
             Real mean_velocity0 = mean_velocity_num0 / tot_mass;
@@ -589,7 +600,7 @@ TaskStatus ApplyElectronHeating(
                 KOKKOS_LAMBDA(const int k, const int j, const int i, Real& local_result)
                 {
                     Real cell_mass =
-                        (rho(k, j, i) * G.Dxc<3>(k) * G.Dxc<2>(j) * G.Dxc<1>(i));
+                        (rho(k, j, i) * Gpos.Dxc<3>(k) * Gpos.Dxc<2>(j) * Gpos.Dxc<1>(i));
                     local_result +=
                         cell_mass * (dv0[(i - 4) * Nx1 + (j - 4)] * uvec(0, k, j, i) +
                                         dv1[(i - 4) * Nx1 + (j - 4)] * uvec(1, k, j, i));
@@ -601,7 +612,7 @@ TaskStatus ApplyElectronHeating(
                 KOKKOS_LAMBDA(const int k, const int j, const int i, Real& local_result)
                 {
                     Real cell_mass =
-                        (rho(k, j, i) * G.Dxc<3>(k) * G.Dxc<2>(j) * G.Dxc<1>(i));
+                        (rho(k, j, i) * Gpos.Dxc<3>(k) * Gpos.Dxc<2>(j) * Gpos.Dxc<1>(i));
                     local_result += cell_mass * (pow(dv0[(i - 4) * Nx1 + (j - 4)], 2) +
                                                     pow(dv1[(i - 4) * Nx1 + (j - 4)], 2));
                 },
@@ -612,7 +623,7 @@ TaskStatus ApplyElectronHeating(
                 KOKKOS_LAMBDA(const int k, const int j, const int i, Real& local_result)
                 {
                     Real cell_mass =
-                        (rho(k, j, i) * G.Dxc<3>(k) * G.Dxc<2>(j) * G.Dxc<1>(i));
+                        (rho(k, j, i) * Gpos.Dxc<3>(k) * Gpos.Dxc<2>(j) * Gpos.Dxc<1>(i));
                     local_result += 0.5 * cell_mass *
                                     (pow(uvec(0, k, j, i), 2) + pow(uvec(1, k, j, i), 2));
                 },
@@ -625,6 +636,7 @@ TaskStatus ApplyElectronHeating(
                 myib.s, myib.e,
                 KOKKOS_LAMBDA(const int k, const int j, const int i)
                 {
+                    const auto G = KGeometry::MakePackGeom<Geom>(gpack, 0);
                     grf_normalized(0, k, j, i) =
                         (dv0[(i - 4) * Nx1 + (j - 4)] * norm_const);
                     grf_normalized(1, k, j, i) =
@@ -646,7 +658,7 @@ TaskStatus ApplyElectronHeating(
                 KOKKOS_LAMBDA(const int k, const int j, const int i, Real& local_result)
                 {
                     Real cell_mass =
-                        (rho(k, j, i) * G.Dxc<3>(k) * G.Dxc<2>(j) * G.Dxc<1>(i));
+                        (rho(k, j, i) * Gpos.Dxc<3>(k) * Gpos.Dxc<2>(j) * Gpos.Dxc<1>(i));
                     local_result += 0.5 * cell_mass *
                                     (pow(uvec(0, k, j, i), 2) + pow(uvec(1, k, j, i), 2));
                 },
@@ -664,6 +676,13 @@ TaskStatus ApplyElectronHeating(
     }
     EndFlag();
     return TaskStatus::complete;
+}
+TaskStatus ApplyElectronHeating(
+    MeshBlockData<Real>* rc_old, MeshBlockData<Real>* rc, bool generate_grf)
+{
+    return KGeometry::Dispatch(rc->GetBlockPointer()->packages, [&](auto geom) {
+        return ApplyElectronHeatingGeom<decltype(geom)>(rc_old, rc, generate_grf);
+    });
 }
 
 TaskStatus PostStepDiagnostics(const SimTime& tm, MeshData<Real>* rc)

@@ -159,7 +159,8 @@ void FillOutput(MeshBlock* pmb, ParameterInput* pin);
  * package defining new primitive/conserved vars must not only provide a prim_to_flux
  * here, but add it to the list in Flux::prim_to_flux.
  */
-KOKKOS_FORCEINLINE_FUNCTION void p_to_u(const GRCoordinates& G,
+ template <typename GeomT>
+KOKKOS_FORCEINLINE_FUNCTION void p_to_u(const GeomT& G,
     const VariablePack<Real>& P, const VarMap& m_p, const int& k, const int& j,
     const int& i, const VariablePack<Real>& flux, const VarMap m_u,
     const Loci loc = Loci::center)
