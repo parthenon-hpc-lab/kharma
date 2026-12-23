@@ -34,6 +34,7 @@
 
 #include "b_cd.hpp"
 
+#include "geometry/pack_geom.hpp"
 #include "kharma.hpp"
 
 using namespace parthenon;
@@ -123,7 +124,8 @@ std::shared_ptr<KHARMAPackage> Initialize(
     }
 }
 
-void BlockUtoP(MeshBlockData<Real>* rc, IndexDomain domain, bool coarse)
+template <typename Geom>
+void BlockUtoPGeom(MeshBlockData<Real>* rc, IndexDomain domain, bool coarse)
 {
     auto pmb = rc->GetBlockPointer();
 
@@ -132,7 +134,7 @@ void BlockUtoP(MeshBlockData<Real>* rc, IndexDomain domain, bool coarse)
     auto& psi_U = rc->Get("cons.psi_cd").data;
     auto& psi_P = rc->Get("prims.psi_cd").data;
 
-    const auto& G = pmb->coords;
+    const auto gpack = KGeometry::GetGeomPack<Geom>(rc);
 
     auto bounds = coarse ? pmb->c_cellbounds : pmb->cellbounds;
     IndexRange ib = bounds.GetBoundsI(domain);
@@ -141,6 +143,7 @@ void BlockUtoP(MeshBlockData<Real>* rc, IndexDomain domain, bool coarse)
     pmb->par_for("UtoP_B_CD", kb.s, kb.e, jb.s, jb.e, ib.s, ib.e,
         KOKKOS_LAMBDA (const int &k, const int &j, const int &i)
         {
+            const auto G = KGeometry::MakePackGeom<Geom>(gpack, 0);
             // Update the primitive B-fields
             Real gdet = G.gdet(Loci::center, j, i);
             VLOOP
@@ -149,8 +152,15 @@ void BlockUtoP(MeshBlockData<Real>* rc, IndexDomain domain, bool coarse)
             psi_P(k, j, i) = psi_U(k, j, i) / gdet;
         });
 }
+void BlockUtoP(MeshBlockData<Real>* rc, IndexDomain domain, bool coarse)
+{
+    KGeometry::Dispatch(rc->GetBlockPointer()->packages, [&](auto geom) {
+        BlockUtoPGeom<decltype(geom)>(rc, domain, coarse);
+    });
+}
 
-TaskStatus AddSource(MeshData<Real>* md, MeshData<Real>* mdudt, IndexDomain domain)
+template <typename Geom>
+TaskStatus AddSourceGeom(MeshData<Real>* md, MeshData<Real>* mdudt, IndexDomain domain)
 {
     auto pmesh = md->GetMeshPointer();
     auto pmb0 = md->GetBlockData(0)->GetBlockPointer();
@@ -165,6 +175,8 @@ TaskStatus AddSource(MeshData<Real>* md, MeshData<Real>* mdudt, IndexDomain doma
     auto& B_U = md->PackVariablesAndFluxes(std::vector<std::string>{"cons.B"});
     auto& B_DU = md->PackVariables(std::vector<std::string>{"cons.B"});
 
+    const auto gpack = KGeometry::GetGeomPack<Geom>(md);
+
     // TODO add source terms to everything else here:
     // U1, U2, U3 get -(del*B) B
     // U gets -B*(grad psi)
@@ -176,21 +188,21 @@ TaskStatus AddSource(MeshData<Real>* md, MeshData<Real>* mdudt, IndexDomain doma
     pmb0->par_for("AddSource_B_CD", block.s, block.e, kb.s, kb.e, jb.s, jb.e, ib.s, ib.e,
         KOKKOS_LAMBDA(const int& b, const int& k, const int& j, const int& i)
         {
-            const auto& G = B_U.GetCoords(b);
+            const auto G = KGeometry::MakePackGeom<Geom>(gpack, b);
             // Add a source term to B based on psi
             GReal alpha_c = 1. / m::sqrt(-G.gcon(Loci::center, j, i, 0, 0));
             GReal gdet_c = G.gdet(Loci::center, j, i);
 
             double divB =
                 ((B_U(b).flux(X1DIR, V1, k, j, i + 1) - B_U(b).flux(X1DIR, V1, k, j, i)) /
-                        G.Dxc<1>(i) +
+                        G.template Dxc<1>(i) +
                     (B_U(b).flux(X2DIR, V2, k, j + 1, i) -
                         B_U(b).flux(X2DIR, V2, k, j, i)) /
-                        G.Dxc<2>(j));
+                        G.template Dxc<2>(j));
             if (ndim > 2)
                 divB += (B_U(b).flux(X3DIR, V3, k + 1, j, i) -
                             B_U(b).flux(X3DIR, V3, k, j, i)) /
-                        G.Dxc<3>(k);
+                        G.template Dxc<3>(k);
             // TODO this needs to include the time derivative right?
 
             VLOOP {
@@ -198,17 +210,17 @@ TaskStatus AddSource(MeshData<Real>* md, MeshData<Real>* mdudt, IndexDomain doma
                 B_DU(b, v, k, j, i) += alpha_c * G.gcon(Loci::center, j, i, v + 1, 1) *
                                            (psi_U(b).flux(X1DIR, 0, k, j, i + 1) -
                                                psi_U(b).flux(X1DIR, 0, k, j, i)) /
-                                           G.Dxc<1>(i) +
+                                           G.template Dxc<1>(i) +
                                        alpha_c * G.gcon(Loci::center, j, i, v + 1, 2) *
                                            (psi_U(b).flux(X2DIR, 0, k, j + 1, i) -
                                                psi_U(b).flux(X2DIR, 0, k, j, i)) /
-                                           G.Dxc<2>(j);
+                                           G.template Dxc<2>(j);
                 if (ndim > 2)
                     B_DU(b, v, k, j, i) += alpha_c *
                                            G.gcon(Loci::center, j, i, v + 1, 3) *
                                            (psi_U(b).flux(X3DIR, 0, k + 1, j, i) -
                                                psi_U(b).flux(X3DIR, 0, k, j, i)) /
-                                           G.Dxc<3>(k);
+                                           G.template Dxc<3>(k);
 
                 // Second term: beta^i divB
                 B_DU(b, v, k, j, i) +=
@@ -219,12 +231,12 @@ TaskStatus AddSource(MeshData<Real>* md, MeshData<Real>* mdudt, IndexDomain doma
                                     G.gdet(Loci::face1, j, i + 1) -
                                 (1. / m::sqrt(-G.gcon(Loci::face1, j, i, 0, 0))) /
                                     G.gdet(Loci::face1, j, i)) /
-                            G.Dxc<1>(i);
+                            G.template Dxc<1>(i);
             GReal dalpha2 = ((1. / m::sqrt(-G.gcon(Loci::face2, j + 1, i, 0, 0))) /
                                     G.gdet(Loci::face2, j + 1, i) -
                                 (1. / m::sqrt(-G.gcon(Loci::face2, j, i, 0, 0))) /
                                     G.gdet(Loci::face2, j, i)) /
-                            G.Dxc<2>(i);
+                            G.template Dxc<2>(i); //Should this be j or i?  I think j, but check
             // There is not dalpha3, the coordinate system is symmetric along x3
             psi_DU(b, 0, k, j, i) += B_U(b, V1, k, j, i) * dalpha1 +
                                      B_U(b, V2, k, j, i) * dalpha2 -
@@ -232,6 +244,12 @@ TaskStatus AddSource(MeshData<Real>* md, MeshData<Real>* mdudt, IndexDomain doma
         });
 
     return TaskStatus::complete;
+}
+TaskStatus AddSource(MeshData<Real>* md, MeshData<Real>* mdudt, IndexDomain domain)
+{
+    return KGeometry::Dispatch(md->GetMeshPointer()->packages, [&](auto geom) {
+        return AddSourceGeom<decltype(geom)>(md, mdudt, domain);
+    });
 }
 
 // TODO figure out what divB from psi looks like?
