@@ -63,7 +63,8 @@ namespace EMHD
  * This shouldn't be an issue though since PtoU in analytic and will result in the same
  * value for the ideal MHD variables.
  */
-KOKKOS_INLINE_FUNCTION int apply_instability_limits(const GRCoordinates& G,
+ template <typename GeomT>
+KOKKOS_INLINE_FUNCTION int apply_instability_limits(const GeomT& G,
     const VariablePack<Real>& P, const VarMap& m_p, const Microphysics::EOS::EOS& eos,
     const EMHD::EMHD_parameters& emhd_params, const int& k, const int& j, const int& i,
     const VariablePack<Real>& U, const VarMap& m_u, const Loci loc = Loci::center)

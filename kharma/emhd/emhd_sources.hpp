@@ -50,8 +50,8 @@ namespace EMHD
 /**
  * Implicit source terms for EMHD, evaluated during implicit step calculation
  */
-template<typename Global>
-KOKKOS_INLINE_FUNCTION void implicit_sources(const GRCoordinates& G, const Global& P,
+template<typename GeomT, typename Global>
+KOKKOS_INLINE_FUNCTION void implicit_sources(const GeomT& G, const Global& P,
     const VarMap& m_p, const Microphysics::EOS::EOS& eos, const Real& tau, const int& k,
     const int& j, const int& i, Real& dUq, Real& dUdP)
 {
@@ -64,8 +64,8 @@ KOKKOS_INLINE_FUNCTION void implicit_sources(const GRCoordinates& G, const Globa
  * EMHD source terms requiring time derivatives, used to evaluate residual
  * gamma, j, i,
  */
-template<typename Global>
-KOKKOS_INLINE_FUNCTION void time_derivative_sources(const GRCoordinates& G,
+template<typename GeomT, typename Global>
+KOKKOS_INLINE_FUNCTION void time_derivative_sources(const GeomT& G,
     const Global& P_new, const Global& P_old, const Global& P, const VarMap& m_p,
     const Real& tau, const Real& chi_e, const Real& nu_e, const FourVectors& D,
     const bool& higher_order_terms, const Real& gam, const Real& dt, const int& k,

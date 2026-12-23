@@ -38,6 +38,7 @@
 #include "emhd_utils.hpp"
 
 #include "decs.hpp"
+#include "geometry/pack_geom.hpp"
 #include "grmhd.hpp"
 #include "kharma.hpp"
 
@@ -201,7 +202,8 @@ std::shared_ptr<KHARMAPackage> Initialize(
     return pkg;
 }
 
-void MeshUtoP(MeshData<Real>* md, IndexDomain domain, bool coarse)
+template <typename Geom>
+void MeshUtoPGeom(MeshData<Real>* md, IndexDomain domain, bool coarse)
 {
     auto pmb = md->GetBlockData(0)->GetBlockPointer();
 
@@ -214,7 +216,7 @@ void MeshUtoP(MeshData<Real>* md, IndexDomain domain, bool coarse)
         std::vector<MetadataFlag>{Metadata::GetUserFlag("Primitive")}, prims_map);
     const VarMap m_p(prims_map, false), m_u(cons_map, true);
 
-    const auto& G = pmb->coords;
+    const auto gpack = KGeometry::GetGeomPack<Geom>(md);
 
     auto bounds = coarse ? pmb->c_cellbounds : pmb->cellbounds;
     IndexRange ib = bounds.GetBoundsI(domain);
@@ -225,6 +227,7 @@ void MeshUtoP(MeshData<Real>* md, IndexDomain domain, bool coarse)
     pmb->par_for("UtoP_EMHD", block.s, block.e, kb.s, kb.e, jb.s, jb.e, ib.s, ib.e,
                  KOKKOS_LAMBDA(const int& b, const int& k, const int& j, const int& i)
         {
+            const auto G = KGeometry::MakePackGeom<Geom>(gpack, b);
             const Real gamma = GRMHD::lorentz_calc(G, P(b), m_p, k, j, i, Loci::center);
             const Real inv_alpha = m::sqrt(-G.gcon(Loci::center, j, i, 0, 0));
             const Real ucon0 = gamma * inv_alpha;
@@ -238,7 +241,15 @@ void MeshUtoP(MeshData<Real>* md, IndexDomain domain, bool coarse)
                     U_E(b, m_u.DP, k, j, i) / (ucon0 * G.gdet(Loci::center, j, i));
         });
 }
-void BlockUtoP(MeshBlockData<Real>* rc, IndexDomain domain, bool coarse)
+void MeshUtoP(MeshData<Real>* md, IndexDomain domain, bool coarse)
+{
+    KGeometry::Dispatch(md->GetMeshPointer()->packages, [&](auto geom) {
+        MeshUtoPGeom<decltype(geom)>(md, domain, coarse);
+    });
+}
+
+template <typename Geom>
+void BlockUtoPGeom(MeshBlockData<Real>* rc, IndexDomain domain, bool coarse)
 {
     auto pmb = rc->GetBlockPointer();
 
@@ -253,7 +264,7 @@ void BlockUtoP(MeshBlockData<Real>* rc, IndexDomain domain, bool coarse)
 
     if (U_E.GetDim(4) == 0) return;
 
-    const auto& G = pmb->coords;
+    const auto gpack = KGeometry::GetGeomPack<Geom>(rc);
 
     auto bounds = coarse ? pmb->c_cellbounds : pmb->cellbounds;
     const IndexRange ib = bounds.GetBoundsI(domain);
@@ -263,6 +274,7 @@ void BlockUtoP(MeshBlockData<Real>* rc, IndexDomain domain, bool coarse)
     pmb->par_for("UtoP_EMHD", kb.s, kb.e, jb.s, jb.e, ib.s, ib.e,
                  KOKKOS_LAMBDA(const int& k, const int& j, const int& i)
         {
+            const auto G = KGeometry::MakePackGeom<Geom>(gpack, 0);
             const Real gamma = GRMHD::lorentz_calc(G, P, m_p, k, j, i, Loci::center);
             const Real inv_alpha = m::sqrt(-G.gcon(Loci::center, j, i, 0, 0));
             const Real ucon0 = gamma * inv_alpha;
@@ -277,8 +289,15 @@ void BlockUtoP(MeshBlockData<Real>* rc, IndexDomain domain, bool coarse)
         });
     Kokkos::fence();
 }
+void BlockUtoP(MeshBlockData<Real>* rc, IndexDomain domain, bool coarse)
+{
+    KGeometry::Dispatch(rc->GetBlockPointer()->packages, [&](auto geom) {
+        BlockUtoPGeom<decltype(geom)>(rc, domain, coarse);
+    });
+}
 
-void BlockPtoU(MeshBlockData<Real>* rc, IndexDomain domain, bool coarse)
+template <typename Geom>
+void BlockPtoUGeom(MeshBlockData<Real>* rc, IndexDomain domain, bool coarse)
 {
     auto pmb = rc->GetBlockPointer();
 
@@ -289,7 +308,7 @@ void BlockPtoU(MeshBlockData<Real>* rc, IndexDomain domain, bool coarse)
     auto P = rc->PackVariables({Metadata::GetUserFlag("Primitive")}, prims_map);
     const VarMap m_p(prims_map, false), m_u(cons_map, true);
 
-    const auto& G = pmb->coords;
+    const auto gpack = KGeometry::GetGeomPack<Geom>(rc);
 
     auto bounds = coarse ? pmb->c_cellbounds : pmb->cellbounds;
     const IndexRange ib = bounds.GetBoundsI(domain);
@@ -299,6 +318,7 @@ void BlockPtoU(MeshBlockData<Real>* rc, IndexDomain domain, bool coarse)
     pmb->par_for("PtoU_EMHD", kb.s, kb.e, jb.s, jb.e, ib.s, ib.e,
                  KOKKOS_LAMBDA(const int& k, const int& j, const int& i)
         {
+            const auto G = KGeometry::MakePackGeom<Geom>(gpack, 0);
             const Real gamma = GRMHD::lorentz_calc(G, P, m_p, k, j, i, Loci::center);
             const Real inv_alpha = m::sqrt(-G.gcon(Loci::center, j, i, 0, 0));
             const Real ucon0 = gamma * inv_alpha;
@@ -312,13 +332,20 @@ void BlockPtoU(MeshBlockData<Real>* rc, IndexDomain domain, bool coarse)
                     P(m_p.DP, k, j, i) * ucon0 * G.gdet(Loci::center, j, i);
         });
 }
+void BlockPtoU(MeshBlockData<Real>* rc, IndexDomain domain, bool coarse)
+{
+    KGeometry::Dispatch(rc->GetBlockPointer()->packages, [&](auto geom) {
+        BlockPtoUGeom<decltype(geom)>(rc, domain, coarse);
+    });
+}
 
 void InitEMHDVariables(std::shared_ptr<MeshBlockData<Real>>& rc, ParameterInput* pin)
 {
     // Do we actually need anything here?
 }
 
-TaskStatus AddSource(MeshData<Real>* md, MeshData<Real>* mdudt, IndexDomain domain)
+template <typename Geom>
+TaskStatus AddSourceGeom(MeshData<Real>* md, MeshData<Real>* mdudt, IndexDomain domain)
 {
     // Pointers
     auto pmesh = mdudt->GetMeshPointer();
@@ -350,6 +377,8 @@ TaskStatus AddSource(MeshData<Real>* md, MeshData<Real>* mdudt, IndexDomain doma
     int m_ucov = temps_map["ucov"].first;
     int m_theta = temps_map["Theta"].first;
 
+    const auto gpack = KGeometry::GetGeomPack<Geom>(md);
+
     // Get ranges
     const IndexRange ib = mdudt->GetBoundsI(domain);
     const IndexRange jb = mdudt->GetBoundsJ(domain);
@@ -365,7 +394,7 @@ TaskStatus AddSource(MeshData<Real>* md, MeshData<Real>* mdudt, IndexDomain doma
         il.e,
         KOKKOS_LAMBDA(const int& b, const int& k, const int& j, const int& i)
         {
-            const auto& G = dUdt.GetCoords(b);
+            const auto G = KGeometry::MakePackGeom<Geom>(gpack, b);
             // ucon
             Real ucon[GR_DIM], ucov[GR_DIM];
             GRMHD::calc_ucon(G, P(b), m_p, k, j, i, Loci::center, ucon);
@@ -387,7 +416,7 @@ TaskStatus AddSource(MeshData<Real>* md, MeshData<Real>* mdudt, IndexDomain doma
     pmb0->par_for("emhd_sources", block.s, block.e, kb.s, kb.e, jb.s, jb.e, ib.s, ib.e,
         KOKKOS_LAMBDA(const int& b, const int& k, const int& j, const int& i)
         {
-            const auto& G = dUdt.GetCoords(b);
+            const auto G = KGeometry::MakePackGeom<Geom>(gpack, b);
 
             // Get the EGRMHD parameters
             Real tau, chi_e, nu_e;
@@ -453,8 +482,15 @@ TaskStatus AddSource(MeshData<Real>* md, MeshData<Real>* mdudt, IndexDomain doma
 
     return TaskStatus::complete;
 }
+TaskStatus AddSource(MeshData<Real>* md, MeshData<Real>* mdudt, IndexDomain domain)
+{
+    return KGeometry::Dispatch(md->GetMeshPointer()->packages, [&](auto geom) {
+        return AddSourceGeom<decltype(geom)>(md, mdudt, domain);
+    });
+}
 
-void ApplyEMHDLimits(MeshBlockData<Real>* mbd, IndexDomain domain)
+template <typename Geom>
+void ApplyEMHDLimitsGeom(MeshBlockData<Real>* mbd, IndexDomain domain)
 {
     auto pmb = mbd->GetBlockPointer();
     auto packages = pmb->packages;
@@ -464,7 +500,7 @@ void ApplyEMHDLimits(MeshBlockData<Real>* mbd, IndexDomain domain)
     auto U = mbd->PackVariables(std::vector<MetadataFlag>{Metadata::Conserved}, cons_map);
     const VarMap m_u(cons_map, true), m_p(prims_map, false);
 
-    const auto& G = pmb->coords;
+    const auto gpack = KGeometry::GetGeomPack<Geom>(mbd);
 
     const auto& eos_params = packages.Get("eos")->AllParams();
     auto eos = eos_params.Get<Microphysics::EOS::EOS>("d.EOS");
@@ -482,10 +518,17 @@ void ApplyEMHDLimits(MeshBlockData<Real>* mbd, IndexDomain domain)
     pmb->par_for("apply_emhd_limits", kb.s, kb.e, jb.s, jb.e, ib.s, ib.e,
         KOKKOS_LAMBDA(const int& k, const int& j, const int& i)
         {
+            const auto G = KGeometry::MakePackGeom<Geom>(gpack, 0);
             // Apply limits to the Extended MHD variables
             eflag(k, j, i) =
                 apply_instability_limits(G, P, m_p, eos, emhd_params, k, j, i, U, m_u);
         });
+}
+void ApplyEMHDLimits(MeshBlockData<Real>* mbd, IndexDomain domain)
+{
+    KGeometry::Dispatch(mbd->GetBlockPointer()->packages, [&](auto geom) {
+        ApplyEMHDLimitsGeom<decltype(geom)>(mbd, domain);
+    });
 }
 
 } // namespace EMHD

@@ -54,8 +54,8 @@ namespace EMHD
 
 // Compute gradient of four velocities and temperature
 // Called by emhd_explicit_sources
-template<KReconstruction::Type recon>
-KOKKOS_INLINE_FUNCTION void gradient_calc(const GRCoordinates& G,
+template<KReconstruction::Type recon, typename GeomT>
+KOKKOS_INLINE_FUNCTION void gradient_calc(const GeomT& G,
     const VariablePack<Real>& Temps, const int& uvec_index, const int& theta_index,
     const int& b, const int& k, const int& j, const int& i, const bool& do_3d,
     const bool& do_2d, Real grad_ucov[GR_DIM][GR_DIM], Real grad_Theta[GR_DIM])
@@ -64,11 +64,14 @@ KOKKOS_INLINE_FUNCTION void gradient_calc(const GRCoordinates& G,
     DLOOP1 {
         grad_ucov[0][mu] = 0;
         // slope in direction nu of component mu
-        grad_ucov[1][mu] = slope_calc<recon, X1DIR>(G, Temps, uvec_index + mu, k, j, i);
+        grad_ucov[1][mu] =
+            slope_calc<recon, X1DIR>(G.pos, Temps, uvec_index + mu, k, j, i);
         grad_ucov[2][mu] =
-            (do_2d) ? slope_calc<recon, X2DIR>(G, Temps, uvec_index + mu, k, j, i) : 0.;
+            (do_2d) ? slope_calc<recon, X2DIR>(G.pos, Temps, uvec_index + mu, k, j, i)
+                    : 0.;
         grad_ucov[3][mu] =
-            (do_3d) ? slope_calc<recon, X3DIR>(G, Temps, uvec_index + mu, k, j, i) : 0.;
+            (do_3d) ? slope_calc<recon, X3DIR>(G.pos, Temps, uvec_index + mu, k, j, i)
+                    : 0.;
     }
     // TODO skip this if flat space?
     DLOOP3
@@ -77,11 +80,11 @@ KOKKOS_INLINE_FUNCTION void gradient_calc(const GRCoordinates& G,
     // Compute temperature gradient
     // Time derivative component is computed in time_derivative_sources
     grad_Theta[0] = 0;
-    grad_Theta[1] = slope_calc<recon, X1DIR>(G, Temps, theta_index, k, j, i);
+    grad_Theta[1] = slope_calc<recon, X1DIR>(G.pos, Temps, theta_index, k, j, i);
     grad_Theta[2] =
-        (do_2d) ? slope_calc<recon, X2DIR>(G, Temps, theta_index, k, j, i) : 0.;
+        (do_2d) ? slope_calc<recon, X2DIR>(G.pos, Temps, theta_index, k, j, i) : 0.;
     grad_Theta[3] =
-        (do_3d) ? slope_calc<recon, X3DIR>(G, Temps, theta_index, k, j, i) : 0.;
+        (do_3d) ? slope_calc<recon, X3DIR>(G.pos, Temps, theta_index, k, j, i) : 0.;
 }
 
 } // namespace EMHD

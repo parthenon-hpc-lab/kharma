@@ -107,6 +107,10 @@ boundaries/cancel_U3_outer_x2=true boundaries/cancel_T3_inner_x2=true \
 boundaries/cancel_T3_outer_x2=true"
   "sane2d_wind|tori_2d/sane2d.par|$COMMON_GR wind/on=true parthenon/time/start_dt_light=true"
   "sane2d_fluxct|tori_2d/sane2d.par|$COMMON_GR b_field/solver=flux_ct"
+  "emhd_limits|emhd/bondi_viscous.par|parthenon/mesh/nx1=16 parthenon/mesh/nx2=16 \
+parthenon/mesh/nx3=1 parthenon/meshblock/nx1=8 parthenon/meshblock/nx2=8 \
+parthenon/meshblock/nx3=1 b_field/implicit=false parthenon/time/nlim=10 \
+emhd/stability_limits=true $DOUBLE"
 )
 
 SUMMARY=""
