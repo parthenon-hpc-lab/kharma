@@ -37,6 +37,7 @@
 #include "domain.hpp"
 #include "grmhd.hpp"
 #include "grmhd_functions.hpp"
+#include "geometry/pack_geom.hpp"
 #include "kharma.hpp"
 
 #include <parthenon/parthenon.hpp>
@@ -204,14 +205,17 @@ TaskStatus B_CT::MeshUtoP(MeshData<Real>* md, IndexDomain domain, bool coarse)
     return TaskStatus::complete;
 }
 
-TaskStatus B_CT::BlockUtoP(MeshBlockData<Real>* rc, IndexDomain domain, bool coarse)
+namespace B_CT
+{
+template<typename Geom>
+TaskStatus BlockUtoPGeom(MeshBlockData<Real>* rc, IndexDomain domain, bool coarse)
 {
     auto pmb = rc->GetBlockPointer();
     const int ndim = pmb->pmy_mesh->ndim;
     auto B_Uf = rc->PackVariables(std::vector<std::string>{"cons.fB"});
     auto B_U = rc->PackVariables(std::vector<std::string>{"cons.B"});
     auto B_P = rc->PackVariables(std::vector<std::string>{"prims.B"});
-    const auto& G = pmb->coords;
+    const auto gpack = KGeometry::GetGeomPack<Geom>(rc);
     // Return if we're not syncing U & P at all (e.g. edges)
     if (B_Uf.GetDim(4) == 0 || B_U.GetDim(4) == 0 || B_P.GetDim(4) == 0)
         return TaskStatus::complete;
@@ -232,6 +236,7 @@ TaskStatus B_CT::BlockUtoP(MeshBlockData<Real>* rc, IndexDomain domain, bool coa
     pmb->par_for("UtoP_B_center", bc.ks, bc.ke, bc.js, bc.je, bc.is, bc.ie,
         KOKKOS_LAMBDA(const int& k, const int& j, const int& i)
         {
+            const auto G = KGeometry::MakePackGeom<Geom>(gpack, 0);
             B_P(V1, k, j, i) =
                 (B_Uf(F1, 0, k, j, i) / G.gdet(Loci::face1, j, i) +
                     B_Uf(F1, 0, k, j, i + 1) / G.gdet(Loci::face1, j, i + 1)) /
@@ -289,6 +294,7 @@ TaskStatus B_CT::BlockUtoP(MeshBlockData<Real>* rc, IndexDomain domain, bool coa
                     bCC.is, bCC.ie,
                     KOKKOS_LAMBDA(const int& k, const int& j, const int& i)
                     {
+                        const auto G = KGeometry::MakePackGeom<Geom>(gpack, 0);
                         // the current level of derefinement at given j
                         const int current_lv = ((binner) ? jps - j : j - jps);
                         // half of the coarse cell's length
@@ -319,13 +325,25 @@ TaskStatus B_CT::BlockUtoP(MeshBlockData<Real>* rc, IndexDomain domain, bool coa
         bc.ie,
                  KOKKOS_LAMBDA(const int& v, const int& k, const int& j, const int& i)
         {
+            const auto G = KGeometry::MakePackGeom<Geom>(gpack, 0);
             B_U(v, k, j, i) = B_P(v, k, j, i) * G.gdet(Loci::center, j, i);
         });
 
     return TaskStatus::complete;
 }
+} // namespace B_CT
 
-TaskStatus B_CT::DangerousPtoU(MeshData<Real>* md, IndexDomain domain, bool coarse)
+TaskStatus B_CT::BlockUtoP(MeshBlockData<Real>* rc, IndexDomain domain, bool coarse)
+{
+    return KGeometry::Dispatch(rc->GetBlockPointer()->packages, [&](auto geom) {
+        return BlockUtoPGeom<decltype(geom)>(rc, domain, coarse);
+    });
+}
+
+namespace B_CT
+{
+template <typename Geom>
+TaskStatus DangerousPtoUGeom(MeshData<Real>* md, IndexDomain domain, bool coarse)
 {
     auto B_Uf = md->PackVariables(std::vector<std::string>{"cons.fB"});
     auto B_U = md->PackVariables(std::vector<std::string>{"cons.B"});
@@ -336,6 +354,7 @@ TaskStatus B_CT::DangerousPtoU(MeshData<Real>* md, IndexDomain domain, bool coar
     const IndexRange block = IndexRange{0, B_Uf.GetDim(5) - 1};
 
     auto pmb0 = md->GetBlockData(0)->GetBlockPointer();
+    const auto gpack = KGeometry::GetGeomPack<Geom>(md);
     // Average the primitive vals to faces and multiply by gdet
     const IndexRange3 bf1 = (domain == IndexDomain::entire)
                                 ? KDomain::GetRange(md, domain, F1, 1, -1, coarse)
@@ -344,7 +363,7 @@ TaskStatus B_CT::DangerousPtoU(MeshData<Real>* md, IndexDomain domain, bool coar
         bf1.ie,
         KOKKOS_LAMBDA(const int& b, const int& k, const int& j, const int& i)
         {
-            const auto& G = B_Uf.GetCoords(b);
+            const auto G = KGeometry::MakePackGeom<Geom>(gpack, b);
             B_Uf(b, F1, 0, k, j, i) = G.gdet(Loci::face1, j, i) *
                                       (B_P(b, V1, k, j, i - 1) + B_P(b, V1, k, j, i)) / 2;
         });
@@ -355,7 +374,7 @@ TaskStatus B_CT::DangerousPtoU(MeshData<Real>* md, IndexDomain domain, bool coar
         bf2.ie,
         KOKKOS_LAMBDA(const int& b, const int& k, const int& j, const int& i)
         {
-            const auto& G = B_Uf.GetCoords(b);
+            const auto G = KGeometry::MakePackGeom<Geom>(gpack, b);
             const Real avg = (ndim > 1)
                                  ? (B_P(b, V2, k, j - 1, i) + B_P(b, V2, k, j, i)) / 2
                                  : B_P(b, V2, k, j, i);
@@ -368,7 +387,7 @@ TaskStatus B_CT::DangerousPtoU(MeshData<Real>* md, IndexDomain domain, bool coar
         bf3.ie,
         KOKKOS_LAMBDA(const int& b, const int& k, const int& j, const int& i)
         {
-            const auto& G = B_Uf.GetCoords(b);
+            const auto G = KGeometry::MakePackGeom<Geom>(gpack, b);
             const Real avg = (ndim > 2)
                                  ? (B_P(b, V3, k - 1, j, i) + B_P(b, V3, k, j, i)) / 2
                                  : B_P(b, V3, k, j, i);
@@ -409,14 +428,25 @@ TaskStatus B_CT::DangerousPtoU(MeshData<Real>* md, IndexDomain domain, bool coar
                   KOKKOS_LAMBDA(const int& b, const int& v, const int& k, const int& j,
                                 const int& i)
         {
-            const auto& G = B_U.GetCoords(b);
+            const auto G = KGeometry::MakePackGeom<Geom>(gpack, b);
             B_U(b, v, k, j, i) = B_P(b, v, k, j, i) * G.gdet(Loci::center, j, i);
         });
 
     return TaskStatus::complete;
 }
+} // namespace B_CT
 
-TaskStatus B_CT::BlockDangerousPtoU(
+TaskStatus B_CT::DangerousPtoU(MeshData<Real>* md, IndexDomain domain, bool coarse)
+{
+    return KGeometry::Dispatch(md->GetMeshPointer()->packages, [&](auto geom) {
+        return DangerousPtoUGeom<decltype(geom)>(md, domain, coarse);
+    });
+}
+
+namespace B_CT
+{
+template <typename Geom>
+TaskStatus BlockDangerousPtoUGeom(
     MeshBlockData<Real>* rc, IndexDomain domain, bool coarse)
 {
     auto B_Uf = rc->PackVariables(std::vector<std::string>{"cons.fB"});
@@ -428,6 +458,7 @@ TaskStatus B_CT::BlockDangerousPtoU(
     const IndexRange block = IndexRange{0, B_Uf.GetDim(5) - 1};
 
     auto pmb0 = rc->GetBlockPointer();
+    const auto gpack = KGeometry::GetGeomPack<Geom>(rc);
     // Average the primitive vals to faces and multiply by gdet
     const IndexRange3 bf1 = (domain == IndexDomain::entire)
                                 ? KDomain::GetRange(rc, domain, F1, 1, -1, coarse)
@@ -436,7 +467,7 @@ TaskStatus B_CT::BlockDangerousPtoU(
         bf1.ie,
         KOKKOS_LAMBDA(const int& b, const int& k, const int& j, const int& i)
         {
-            const auto& G = B_Uf.GetCoords(b);
+            const auto G = KGeometry::MakePackGeom<Geom>(gpack, b);
             B_Uf(b, F1, 0, k, j, i) = G.gdet(Loci::face1, j, i) *
                                       (B_P(b, V1, k, j, i - 1) + B_P(b, V1, k, j, i)) / 2;
         });
@@ -447,7 +478,7 @@ TaskStatus B_CT::BlockDangerousPtoU(
         bf2.ie,
         KOKKOS_LAMBDA(const int& b, const int& k, const int& j, const int& i)
         {
-            const auto& G = B_Uf.GetCoords(b);
+            const auto G = KGeometry::MakePackGeom<Geom>(gpack, b);
             const Real avg = (ndim > 1)
                                  ? (B_P(b, V2, k, j - 1, i) + B_P(b, V2, k, j, i)) / 2
                                  : B_P(b, V2, k, j, i);
@@ -460,7 +491,7 @@ TaskStatus B_CT::BlockDangerousPtoU(
         bf3.ie,
         KOKKOS_LAMBDA(const int& b, const int& k, const int& j, const int& i)
         {
-            const auto& G = B_Uf.GetCoords(b);
+            const auto G = KGeometry::MakePackGeom<Geom>(gpack, b);
             const Real avg = (ndim > 2)
                                  ? (B_P(b, V3, k - 1, j, i) + B_P(b, V3, k, j, i)) / 2
                                  : B_P(b, V3, k, j, i);
@@ -500,14 +531,26 @@ TaskStatus B_CT::BlockDangerousPtoU(
                   KOKKOS_LAMBDA(const int& b, const int& v, const int& k, const int& j,
                                 const int& i)
         {
-            const auto& G = B_U.GetCoords(b);
+            const auto G = KGeometry::MakePackGeom<Geom>(gpack, b);
             B_U(b, v, k, j, i) = B_P(b, v, k, j, i) * G.gdet(Loci::center, j, i);
         });
 
     return TaskStatus::complete;
 }
+} // namespace B_CT
 
-TaskStatus B_CT::CalculateEMF(MeshData<Real>* md)
+TaskStatus B_CT::BlockDangerousPtoU(
+    MeshBlockData<Real>* rc, IndexDomain domain, bool coarse)
+{
+    return KGeometry::Dispatch(rc->GetBlockPointer()->packages, [&](auto geom) {
+        return BlockDangerousPtoUGeom<decltype(geom)>(rc, domain, coarse);
+    });
+}
+
+namespace B_CT
+{
+template <typename Geom>
+TaskStatus CalculateEMFGeom(MeshData<Real>* md)
 {
     auto pmesh = md->GetMeshPointer();
     const int ndim = pmesh->ndim;
@@ -524,6 +567,7 @@ TaskStatus B_CT::CalculateEMF(MeshData<Real>* md)
     const IndexRange block = IndexRange{0, emf_pack.GetDim(5) - 1};
 
     auto pmb0 = md->GetBlockData(0)->GetBlockPointer();
+    const auto gpack = KGeometry::GetGeomPack<Geom>(md);
 
     // Calculate circulation by averaging fluxes
     // This is the base of most other schemes, which make corrections
@@ -536,7 +580,6 @@ TaskStatus B_CT::CalculateEMF(MeshData<Real>* md)
             // The basic EMF per length along edges is the B field flux
             // We use this form rather than multiply by edge length here,
             // since the default restriction op averages values
-            const auto& G = B_U.GetCoords(bl);
             if (ndim > 2) {
                 emf_pack(bl, E1, 0, k, j, i) =
                     0.25 * (-B_U(bl).flux(X2DIR, V3, k - 1, j, i) -
@@ -586,7 +629,7 @@ TaskStatus B_CT::CalculateEMF(MeshData<Real>* md)
                       KOKKOS_LAMBDA(const int& bl, const int& k, const int& j,
                                     const int& i)
             {
-                const auto& G = P.GetCoords(bl);
+                const auto G = KGeometry::MakePackGeom<Geom>(gpack, bl);
                 Real gdet = G.gdet(Loci::center, j, i);
 
                 // Get the 4vecs
@@ -607,7 +650,6 @@ TaskStatus B_CT::CalculateEMF(MeshData<Real>* md)
                 b1.is, b1.ie,
                 KOKKOS_LAMBDA(const int& bl, const int& k, const int& j, const int& i)
                 {
-                    const auto& G = emfc.GetCoords(bl);
                     // Just subtract centered emf from twice the face version
                     // More stable for planar flows even without anything fancy
                     if (ndim > 2) {
@@ -712,6 +754,14 @@ TaskStatus B_CT::CalculateEMF(MeshData<Real>* md)
     }
 
     return TaskStatus::complete;
+}
+} // namespace B_CT
+
+TaskStatus B_CT::CalculateEMF(MeshData<Real>* md)
+{
+    return KGeometry::Dispatch(md->GetMeshPointer()->packages, [&](auto geom) {
+        return CalculateEMFGeom<decltype(geom)>(md);
+    });
 }
 
 TaskStatus B_CT::AddSource(MeshData<Real>* md, MeshData<Real>* mdudt, IndexDomain domain)
