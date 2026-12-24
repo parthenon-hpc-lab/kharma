@@ -64,7 +64,8 @@ TaskStatus CalculateCurrent(
  * multiplied by the root negative metric determinant sqrt(-g). Easier to calculate than
  * the regular version as I needn't divide by gdet.
  */
-KOKKOS_INLINE_FUNCTION double get_gdet_Fcon(const GRCoordinates& G, GridVector uvec,
+template <typename GeomT>
+KOKKOS_INLINE_FUNCTION double get_gdet_Fcon(const GeomT& G, GridVector uvec,
     GridVector B_P, const int& mu, const int& nu, const int& k, const int& j,
     const int& i)
 {

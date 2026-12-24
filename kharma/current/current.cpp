@@ -34,6 +34,8 @@
 
 #include "current.hpp"
 
+#include "geometry/pack_geom.hpp"
+
 std::shared_ptr<KHARMAPackage> Current::Initialize(
     ParameterInput* pin, std::shared_ptr<Packages_t>& packages)
 {
@@ -59,7 +61,10 @@ std::shared_ptr<KHARMAPackage> Current::Initialize(
     return pkg;
 }
 
-TaskStatus Current::CalculateCurrent(
+namespace Current
+{
+template <typename Geom>
+TaskStatus CalculateCurrentGeom(
     MeshBlockData<Real>* rc0, MeshBlockData<Real>* rc1, const double& dt)
 {
     auto pmb = rc0->GetBlockPointer();
@@ -72,7 +77,7 @@ TaskStatus Current::CalculateCurrent(
     GridVector uvec_c = rc1->Get("Current.uvec_c").data;
     GridVector B_P_c = rc1->Get("Current.B_P_c").data;
 
-    const auto& G = pmb->coords;
+    const auto gpack = KGeometry::GetGeomPack<Geom>(rc1);
     const int ndim = pmb->pmy_mesh->ndim;
 
     // Calculate time-centered primitives
@@ -98,6 +103,7 @@ TaskStatus Current::CalculateCurrent(
         ib_i.e,
         KOKKOS_LAMBDA(const int& mu, const int& k, const int& j, const int& i)
         {
+            const auto G = KGeometry::MakePackGeom<Geom>(gpack, 0);
             // Get sqrt{-g}*F^{mu nu} at neighboring points
             // TODO(CEP) this recalculates Fcon a lot...
             const Real gF0p = get_gdet_Fcon(G, uvec_new, B_P_new, mu, 0, k, j, i);
@@ -115,12 +121,22 @@ TaskStatus Current::CalculateCurrent(
 
             // Difference: D_mu F^{mu nu} = 4 \pi j^nu
             jcon(mu, k, j, i) = 1. / (m::sqrt(4. * M_PI) * G.gdet(Loci::center, j, i)) *
-                                ((gF0p - gF0m) / dt + (gF1p - gF1m) / (2 * G.Dxc<1>(i)) +
-                                    (gF2p - gF2m) / (2 * G.Dxc<2>(j)) +
-                                    (gF3p - gF3m) / (2 * G.Dxc<3>(k)));
+                                ((gF0p - gF0m) / dt +
+                                    (gF1p - gF1m) / (2 * G.template Dxc<1>(i)) +
+                                    (gF2p - gF2m) / (2 * G.template Dxc<2>(j)) +
+                                    (gF3p - gF3m) / (2 * G.template Dxc<3>(k)));
         });
 
     return TaskStatus::complete;
+}
+} // namespace Current
+
+TaskStatus Current::CalculateCurrent(
+    MeshBlockData<Real>* rc0, MeshBlockData<Real>* rc1, const double& dt)
+{
+    return KGeometry::Dispatch(rc1->GetBlockPointer()->packages, [&](auto geom) {
+        return CalculateCurrentGeom<decltype(geom)>(rc0, rc1, dt);
+    });
 }
 
 void Current::FillOutput(MeshBlock* pmb, ParameterInput* pin)

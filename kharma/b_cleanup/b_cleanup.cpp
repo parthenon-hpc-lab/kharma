@@ -38,6 +38,7 @@
 #include "boundaries.hpp"
 #include "decs.hpp"
 #include "domain.hpp"
+#include "geometry/pack_geom.hpp"
 #include "grmhd.hpp"
 #include "kharma.hpp"
 #include "kharma_driver.hpp"
@@ -244,7 +245,10 @@ void InitializeD(MeshData<Real>* md)
         });
 }
 
-TaskStatus B_Cleanup::CleanupDivergence(std::shared_ptr<MeshData<Real>>& md)
+namespace B_Cleanup
+{
+template <typename Geom>
+TaskStatus CleanupDivergenceGeom(std::shared_ptr<MeshData<Real>>& md)
 {
     auto pmesh = md->GetMeshPointer();
     auto pkg = pmesh->packages.Get<KHARMAPackage>("B_Cleanup");
@@ -289,6 +293,7 @@ TaskStatus B_Cleanup::CleanupDivergence(std::shared_ptr<MeshData<Real>>& md)
         // Normalize divB by local metric determinant for fairer weighting of errors
         // Note that laplacian operator will also have to be normalized ofc
         auto divb_rhs = md->PackVariables(std::vector<std::string>{rhs::name()});
+        const auto gpack = KGeometry::GetGeomPack<Geom>(md.get());
         auto pmb0 = md->GetBlockData(0)->GetBlockPointer();
         const IndexRange ib = md->GetBoundsI(IndexDomain::entire);
         const IndexRange jb = md->GetBoundsJ(IndexDomain::entire);
@@ -298,7 +303,7 @@ TaskStatus B_Cleanup::CleanupDivergence(std::shared_ptr<MeshData<Real>>& md)
                       KOKKOS_LAMBDA(const int& b, const int& k, const int& j,
                                     const int& i)
             {
-                const auto& G = divb_rhs.GetCoords(b);
+                const auto G = KGeometry::MakePackGeom<Geom>(gpack, b);
                 divb_rhs(b, CC, 0, k, j, i) /= G.gdet(Loci::center, j, i);
             });
     }
@@ -332,6 +337,14 @@ TaskStatus B_Cleanup::CleanupDivergence(std::shared_ptr<MeshData<Real>>& md)
     // as that's relative but like, make sure it's less than would immediately crash
 
     return TaskStatus::complete;
+}
+} // namespace B_Cleanup
+
+TaskStatus B_Cleanup::CleanupDivergence(std::shared_ptr<MeshData<Real>>& md)
+{
+    return KGeometry::Dispatch(md->GetMeshPointer()->packages, [&](auto geom) {
+        return CleanupDivergenceGeom<decltype(geom)>(md);
+    });
 }
 
 TaskStatus B_Cleanup::ApplySolution(MeshData<Real>* msolve, MeshData<Real>* md)

@@ -118,6 +118,9 @@ radM1/u_rad_floor=1e-12 $DOUBLE"
 parthenon/meshblock/nx1=64 parthenon/meshblock/nx2=32 parthenon/time/nlim=10 \
 opac/tops_table_file=$KHARMA_DIR/opac_table/solar_opac.sp5 $DOUBLE"
   "sane2d_electrons|tori_2d/sane2d_electrons.par|$COMMON_GR"
+  "sane2d_cleanup|tori_2d/sane2d.par|$COMMON_GR b_cleanup/on=true \
+parthenon/mesh/multigrid=true b_cleanup/no_clean_below=0 \
+b_cleanup/use_normalized_divb=true"
 )
 
 SUMMARY=""
