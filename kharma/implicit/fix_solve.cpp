@@ -37,6 +37,7 @@
 #include "domain.hpp"
 #include "floors.hpp"
 #include "flux_functions.hpp"
+#include "geometry/pack_geom.hpp"
 
 #define NFVAR_MAX 10
 
@@ -47,7 +48,10 @@ TaskStatus Implicit::FixSolve(MeshBlockData<Real>* mbd) { return TaskStatus::com
 #else
 
 // TODO(CEP) should merge this with FixUtoP by generalizing that
-TaskStatus Implicit::FixSolve(MeshBlockData<Real>* mbd)
+namespace Implicit
+{
+template <typename Geom>
+TaskStatus FixSolveGeom(MeshBlockData<Real>* mbd)
 {
 
     Flag("FixSolve");
@@ -66,7 +70,7 @@ TaskStatus Implicit::FixSolve(MeshBlockData<Real>* mbd)
 
     // Since we're after sync, we run over the entire domain
     const IndexRange3 b = KDomain::GetRange(mbd, IndexDomain::entire);
-    const auto& G = pmb->coords;
+    const auto gpack = KGeometry::GetGeomPack<Geom>(mbd);
 
     //
     const Floors::Prescription floors =
@@ -149,12 +153,21 @@ TaskStatus Implicit::FixSolve(MeshBlockData<Real>* mbd)
     pmb->par_for("fix_solver_failures_PtoU", b.ks, b.ke, b.js, b.je, b.is, b.ie,
         KOKKOS_LAMBDA(const int& k, const int& j, const int& i)
         {
+            const auto G = KGeometry::MakePackGeom<Geom>(gpack, 0);
             if (failed(solve_fail(k, j, i)))
                 Flux::p_to_u(G, P_all, m_p, emhd_params, eos, k, j, i, U_all, m_u);
         });
 
     EndFlag();
     return TaskStatus::complete;
+}
+} // namespace Implicit
+
+TaskStatus Implicit::FixSolve(MeshBlockData<Real>* mbd)
+{
+    return KGeometry::Dispatch(mbd->GetBlockPointer()->packages, [&](auto geom) {
+        return FixSolveGeom<decltype(geom)>(mbd);
+    });
 }
 
 #endif

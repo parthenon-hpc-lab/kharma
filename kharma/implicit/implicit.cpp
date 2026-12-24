@@ -34,6 +34,7 @@
 
 #include "implicit.hpp"
 
+#include "geometry/pack_geom.hpp"
 #include "grmhd.hpp"
 #include "grmhd_functions.hpp"
 #include "kharma.hpp"
@@ -178,7 +179,10 @@ std::shared_ptr<KHARMAPackage> Implicit::Initialize(
     return pkg;
 }
 
-TaskStatus Implicit::Step(MeshData<Real>* md_full_step_init,
+namespace Implicit
+{
+template <typename Geom>
+TaskStatus StepGeom(MeshData<Real>* md_full_step_init,
     MeshData<Real>* md_sub_step_init, MeshData<Real>* md_flux_src,
     MeshData<Real>* md_linesearch, MeshData<Real>* md_solver, const Real& dt)
 {
@@ -257,6 +261,7 @@ TaskStatus Implicit::Step(MeshData<Real>* md_full_step_init,
     // Guess at initial state. We update only the implicit primitive vars
     auto& P_solver_all = md_solver->PackVariables(ordered_prims);
     auto& P_linesearch_all = md_linesearch->PackVariables(ordered_prims);
+    const auto gpack = KGeometry::GetGeomPack<Geom>(md_full_step_init);
 
     // Sizes and scratchpads
     const int nblock = U_full_step_init_all.GetDim(5);
@@ -345,7 +350,7 @@ TaskStatus Implicit::Step(MeshData<Real>* md_full_step_init,
                     [&](const int& i)
                     {
 #endif
-                const auto& G = U_full_step_init_all.GetCoords(b);
+                const auto G = KGeometry::MakePackGeom<Geom>(gpack,b);
 
                 // Solver performance diagnostics.
                 Real& solve_fail = solve_fail_all(b, 0, k, j, i);
@@ -393,7 +398,6 @@ TaskStatus Implicit::Step(MeshData<Real>* md_full_step_init,
                     }); // End par_for_inner
                 member.team_barrier();
 #endif
-                const auto& G = U_full_step_init_all.GetCoords(b);
                 // Scratchpads for implicit vars
                 ScratchPad3D<Real> jacobian_s(
                     member.team_scratch(scratch_level), n1, nfvar, nfvar);
@@ -496,7 +500,7 @@ TaskStatus Implicit::Step(MeshData<Real>* md_full_step_init,
                     [&](const int& i)
                     {
 #endif
-                const auto& G = U_full_step_init_all.GetCoords(b);
+                const auto G = KGeometry::MakePackGeom<Geom>(gpack, b);
 
                 // Solver performance diagnostics
                 Real& solve_norm = solve_norm_all(b, 0, k, j, i);
@@ -671,6 +675,18 @@ TaskStatus Implicit::Step(MeshData<Real>* md_full_step_init,
 
     EndFlag();
     return TaskStatus::complete;
+}
+} // namespace Implicit
+
+TaskStatus Implicit::Step(MeshData<Real>* md_full_step_init,
+    MeshData<Real>* md_sub_step_init, MeshData<Real>* md_flux_src,
+    MeshData<Real>* md_linesearch, MeshData<Real>* md_solver, const Real& dt)
+{
+    return KGeometry::Dispatch(md_full_step_init->GetMeshPointer()->packages,
+        [&](auto geom) {
+            return StepGeom<decltype(geom)>(md_full_step_init, md_sub_step_init,
+                md_flux_src, md_linesearch, md_solver, dt);
+        });
 }
 
 TaskStatus Implicit::PostStepDiagnostics(const SimTime& tm, MeshData<Real>* md)

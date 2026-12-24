@@ -145,8 +145,8 @@ TaskStatus PostStepDiagnostics(const SimTime& tm, MeshData<Real>* md);
  * "Global" here are read-only input arrays addressed var(ip, k, j, i)
  * "Local" here is anything sliced (usually Scratch) addressable var(ip)
  */
-template<typename Global>
-KOKKOS_INLINE_FUNCTION void calc_residual(const GRCoordinates& G, const Global& P_test,
+template<typename GeomT, typename Global>
+KOKKOS_INLINE_FUNCTION void calc_residual(const GeomT& G, const Global& P_test,
     const Global& Pi, const Global& Ui, const Global& Ps, const Global& dudt_explicit,
     const Global& dUi, const VarMap& m_p, const VarMap& m_u,
     const EMHD::EMHD_parameters& emhd_params, const EMHD::EMHD_parameters& emhd_params_s,
@@ -226,8 +226,8 @@ KOKKOS_INLINE_FUNCTION void calc_residual(const GRCoordinates& G, const Global& 
  * Local is anything addressable by (0:nvar-1), Local2 is the same for 2D (0:nvar-1,
  * 0:nvar-1) Usually these are Kokkos subviews
  */
-template<typename Global>
-KOKKOS_INLINE_FUNCTION void calc_jacobian(const GRCoordinates& G, const Global& P_solver,
+template<typename GeomT, typename Global>
+KOKKOS_INLINE_FUNCTION void calc_jacobian(const GeomT& G, const Global& P_solver,
     const Global& P_full_step_init, const Global& U_full_step_init,
     const Global& P_sub_step_init, const Global& flux_src, const Global& dU_implicit,
     const VarMap& m_p, const VarMap& m_u, const EMHD::EMHD_parameters& emhd_params_solver,
