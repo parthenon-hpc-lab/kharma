@@ -34,6 +34,7 @@
 #include "coord_output.hpp"
 
 #include "domain.hpp"
+#include "geometry/pack_geom.hpp"
 
 std::shared_ptr<KHARMAPackage> CoordinateOutput::Initialize(
     ParameterInput* pin, std::shared_ptr<Packages_t>& packages)
@@ -98,8 +99,10 @@ std::shared_ptr<KHARMAPackage> CoordinateOutput::Initialize(
     return pkg;
 }
 
-TaskStatus CoordinateOutput::BlockUserWorkBeforeOutput(
-    MeshBlock* pmb, ParameterInput* pin)
+namespace CoordinateOutput
+{
+template <typename GeomSel>
+TaskStatus BlockUserWorkBeforeOutputGeom(MeshBlock* pmb, ParameterInput* pin)
 {
     auto& globals = pmb->packages.Get("Globals")->AllParams();
     if (!globals.Get<bool>("in_loop")) {
@@ -109,7 +112,7 @@ TaskStatus CoordinateOutput::BlockUserWorkBeforeOutput(
         auto Geom =
             rc->PackVariables({Metadata::GetUserFlag("CoordinateOutput")}, geom_map);
 
-        const auto& G = pmb->coords;
+        const auto gpack = KGeometry::GetGeomPack<GeomSel>(rc.get());
 
         const int mXnative = geom_map["coords.Xnative"].first;
         const int mX1 = geom_map["coords.X1"].first;
@@ -140,6 +143,7 @@ TaskStatus CoordinateOutput::BlockUserWorkBeforeOutput(
         pmb->par_for("set_geometry", b.ks, b.ke, b.js, b.je, b.is, b.ie,
             KOKKOS_LAMBDA(const int& k, const int& j, const int& i)
             {
+                const auto G = KGeometry::MakePackGeom<GeomSel>(gpack, 0);
                 // Native
                 GReal Xnative[GR_DIM];
                 G.coord(k, j, i, Loci::center, Xnative);
@@ -186,4 +190,13 @@ TaskStatus CoordinateOutput::BlockUserWorkBeforeOutput(
     }
 
     return TaskStatus::complete;
+}
+} // namespace CoordinateOutput
+
+TaskStatus CoordinateOutput::BlockUserWorkBeforeOutput(
+    MeshBlock* pmb, ParameterInput* pin)
+{
+    return KGeometry::Dispatch(pmb->packages, [&](auto geom) {
+        return BlockUserWorkBeforeOutputGeom<decltype(geom)>(pmb, pin);
+    });
 }
