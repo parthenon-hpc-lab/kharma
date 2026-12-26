@@ -19,7 +19,8 @@
 # The binary used is always the one next to this script (../kharma.host, via run.sh).
 #
 # Dumps are forced to double precision: single-precision output would hide any
-# difference smaller than ~1e-7 relative.
+# difference smaller than ~1e-7 relative.  History files (the reductions) are written
+# with %.17e and compared byte for byte.
 #
 # Cases: the kgeometry_verify.sh problems that run to completion, plus an EMHD and a
 # radiation problem, so the EMHD and radiation branches of the flux path are covered.
@@ -146,8 +147,14 @@ for c in "${CASES[@]}"; do
 
   echo "=== $MODE: $name   ($par)"
   cd "$dir"
-  # $args is unquoted on purpose: it holds several key=value arguments
-  "$KHARMA_DIR/run.sh" -d . -i "$PARS/$par" $args > "$log" 2>&1
+  # History files at full precision, so the reductions are compared bit for bit too.
+  # The history block's number differs between par files: look it up.
+  hblk=$(awk '/^<parthenon\/output[0-9]+>/ {b=$0; gsub(/[<>]/, "", b)}
+              /^ *file_type *= *hst/ {print b; exit}' "$PARS/$par")
+  hist=""
+  if [ -n "$hblk" ]; then hist="$hblk/data_format=%.17e"; fi
+  # $args and $hist are unquoted on purpose: they hold key=value arguments
+  "$KHARMA_DIR/run.sh" -d . -i "$PARS/$par" $args $hist > "$log" 2>&1
   status=$?
   cd - > /dev/null
 
@@ -182,6 +189,17 @@ for c in "${CASES[@]}"; do
         echo "   differs: $d /$ds"
       fi
     done
+  done
+  # History files (reductions): must match byte for byte
+  for h in $(cd "$dir" && find . -name "*.hst" | sort); do
+    if [ ! -f "$base/$h" ]; then
+      verdict="NO BASELINE for $h"
+      FAILED=1
+    elif ! cmp -s "$base/$h" "$dir/$h"; then
+      verdict="DIFFERS"
+      FAILED=1
+      echo "   differs: $h"
+    fi
   done
   SUMMARY="$SUMMARY
  $(printf '%-12s' "$name") $verdict"

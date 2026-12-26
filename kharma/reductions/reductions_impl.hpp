@@ -40,6 +40,8 @@
 // Satisfy IDE parsers who aren't wise to our schemes
 #include "reductions.hpp"
 
+#include "geometry/pack_geom.hpp"
+
 // phoebus includes
 #include "microphysics/eos_kharma/eos_kharma.hpp"
 #include "phoebus_utils/variables.hpp"
@@ -128,8 +130,10 @@ T Reductions::CheckOnAll(MeshData<Real>* md, int channel)
         (trivial3 ? xin[3] < startx3 : x[3] <= stopx3)
 
 // TODO additionally template on return type to avoid counting flags with Reals
-template<Reductions::Var var, UserHistoryOperation op, typename T>
-T Reductions::DomainReduction(MeshData<Real>* md, const GReal startx[3],
+namespace Reductions
+{
+template<typename Geom, Var var, UserHistoryOperation op, typename T>
+T DomainReductionGeom(MeshData<Real>* md, const GReal startx[3],
     const GReal stopx[3], int channel, bool plane_outward)
 {
     Flag("DomainReduction");
@@ -154,6 +158,7 @@ T Reductions::DomainReduction(MeshData<Real>* md, const GReal startx[3],
     const VarMap m_p(prims_map, false), m_u(cons_map, true), m_f(flux_map, true);
     const auto& cmax = md->PackVariables(std::vector<std::string>{"Flux.cmax"});
     const auto& cmin = md->PackVariables(std::vector<std::string>{"Flux.cmin"});
+    const auto gpack = KGeometry::GetGeomPack<Geom>(md);
 
     auto pmb0 = md->GetBlockData(0)->GetBlockPointer();
     IndexRange ib = pmb0->cellbounds.GetBoundsI(IndexDomain::interior);
@@ -189,7 +194,7 @@ T Reductions::DomainReduction(MeshData<Real>* md, const GReal startx[3],
                 KOKKOS_LAMBDA(const int& b, const int& k, const int& j, const int& i,
                     T& local_result)
                 {
-                    const auto& G = U.GetCoords(b);
+                    const auto G = KGeometry::MakePackGeom<Geom>(gpack, b);
                     GReal x[GR_DIM], xin[GR_DIM];
                     G.coord_embed(k, j, i, Loci::center, x);
                     if (trivial1 || trivial2 || trivial3) {
@@ -204,14 +209,14 @@ T Reductions::DomainReduction(MeshData<Real>* md, const GReal startx[3],
                     }
                     if (INSIDE) {
                         // Coordinate volume element (or area for shells)
-                        const Real dV = ((trivial3) ? 1. : G.Dxc<3>(k)) *
-                                        ((trivial2) ? 1. : G.Dxc<2>(j)) *
-                                        ((trivial1) ? 1. : G.Dxc<1>(i));
+                        const Real dV = ((trivial3) ? 1. : G.template Dxc<3>(k)) *
+                                        ((trivial2) ? 1. : G.template Dxc<2>(j)) *
+                                        ((trivial1) ? 1. : G.template Dxc<1>(i));
 
                         // Integer reductions are counts of zones, so are not weighted.
                         const Real dV_eff = std::is_integral<T>::value ? 1. : dV;
 
-                        local_result += reduction_var<var>(REDUCE_FUNCTION_CALL) * dV_eff;
+                        local_result += reduction_var(VarTag<var>{}, REDUCE_FUNCTION_CALL) * dV_eff;
                     }
                 },
                 sum_reducer);
@@ -225,7 +230,7 @@ T Reductions::DomainReduction(MeshData<Real>* md, const GReal startx[3],
                 KOKKOS_LAMBDA(const int& b, const int& k, const int& j, const int& i,
                     T& local_result)
                 {
-                    const auto& G = U.GetCoords(b);
+                    const auto G = KGeometry::MakePackGeom<Geom>(gpack, b);
                     GReal x[GR_DIM], xin[GR_DIM];
                     G.coord_embed(k, j, i, Loci::center, x);
                     if (trivial1 || trivial2 || trivial3) {
@@ -243,7 +248,7 @@ T Reductions::DomainReduction(MeshData<Real>* md, const GReal startx[3],
                         // Otherwise, the result would be value*volume rather than
                         // the value, and could be biased towards e.g. coarser
                         // refinement levels
-                        const Real val = reduction_var<var>(REDUCE_FUNCTION_CALL);
+                        const Real val = reduction_var(VarTag<var>{}, REDUCE_FUNCTION_CALL);
                         if (val > local_result) local_result = val;
                     }
                 },
@@ -258,7 +263,7 @@ T Reductions::DomainReduction(MeshData<Real>* md, const GReal startx[3],
                 KOKKOS_LAMBDA(const int& b, const int& k, const int& j, const int& i,
                     T& local_result)
                 {
-                    const auto& G = U.GetCoords(b);
+                    const auto G = KGeometry::MakePackGeom<Geom>(gpack, b);
                     GReal x[GR_DIM], xin[GR_DIM];
                     G.coord_embed(k, j, i, Loci::center, x);
                     if (trivial1 || trivial2 || trivial3) {
@@ -274,7 +279,7 @@ T Reductions::DomainReduction(MeshData<Real>* md, const GReal startx[3],
                     if (INSIDE) {
                         // Extrema of the variable itself, not weighted by zone size
                         // Same reasoning as in the ::max case
-                        const Real val = reduction_var<var>(REDUCE_FUNCTION_CALL);
+                        const Real val = reduction_var(VarTag<var>{}, REDUCE_FUNCTION_CALL);
                         if (val < local_result) local_result = val;
                     }
                 },
@@ -295,6 +300,17 @@ T Reductions::DomainReduction(MeshData<Real>* md, const GReal startx[3],
 
     EndFlag();
     return result;
+}
+} // namespace Reductions
+
+template<Reductions::Var var, UserHistoryOperation op, typename T>
+T Reductions::DomainReduction(MeshData<Real>* md, const GReal startx[3],
+    const GReal stopx[3], int channel, bool plane_outward)
+{
+    return KGeometry::Dispatch(md->GetMeshPointer()->packages, [&](auto geom) {
+        return DomainReductionGeom<decltype(geom), var, op, T>(
+            md, startx, stopx, channel, plane_outward);
+    });
 }
 
 #undef INSIDE

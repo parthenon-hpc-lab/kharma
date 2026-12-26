@@ -45,7 +45,7 @@
 
 // Arguments to computing any variable defined below
 #define REDUCE_FUNCTION_ARGS                                                             \
-    const GRCoordinates &G, const VariablePack<Real>&P, const VarMap &m_p,               \
+    const GeomT &G, const VariablePack<Real>&P, const VarMap &m_p,                       \
         const VariablePack<Real>&U, const VarMap &m_u, const VariableFluxPack<Real>&F,   \
         const VarMap &m_f, const VariablePack<Real>&cmax, const VariablePack<Real>&cmin, \
         const EMHD::EMHD_parameters &emhd_params, const Microphysics::EOS::EOS &eos,     \
@@ -123,28 +123,30 @@ enum class Var {
     T03change
 };
 
-// Function template for all reductions.
+// Tag selecting a reduction variable.  Each variable below is an overload of
+// reduction_var on VarTag<var>, templated on the geometry type: function templates
+// can't be partially specialized, so a Var specialization couldn't also take GeomT.
 template<Var T>
-KOKKOS_INLINE_FUNCTION Real reduction_var(REDUCE_FUNCTION_ARGS);
+struct VarTag {};
 
 // Can also sum the hemispheres independently to be fancy (TODO?)
-template<>
-KOKKOS_INLINE_FUNCTION Real reduction_var<Var::phi>(REDUCE_FUNCTION_ARGS)
+template<typename GeomT>
+KOKKOS_INLINE_FUNCTION Real reduction_var(VarTag<Var::phi>, REDUCE_FUNCTION_ARGS)
 {
     // \Phi == \int |*F^1^0| * gdet * dx2 * dx3 == \int |B1| * gdet * dx2 * dx3
     return 0.5 * m::abs(U(m_u.B1, k, j, i)); // factor of gdet already in cons.B
 }
 
 // Basic variables
-template<>
-KOKKOS_INLINE_FUNCTION Real reduction_var<Var::bsq>(REDUCE_FUNCTION_ARGS)
+template<typename GeomT>
+KOKKOS_INLINE_FUNCTION Real reduction_var(VarTag<Var::bsq>, REDUCE_FUNCTION_ARGS)
 {
     FourVectors Dtmp;
     GRMHD::calc_4vecs(G, P, m_p, k, j, i, Loci::center, Dtmp);
     return dot(Dtmp.bcon, Dtmp.bcov);
 }
-template<>
-KOKKOS_INLINE_FUNCTION Real reduction_var<Var::gas_pressure>(REDUCE_FUNCTION_ARGS)
+template<typename GeomT>
+KOKKOS_INLINE_FUNCTION Real reduction_var(VarTag<Var::gas_pressure>, REDUCE_FUNCTION_ARGS)
 {
     const Real sie = P(m_p.UU, k, j, i) / P(m_p.RHO, k, j, i);
     Real lambda[2];
@@ -152,8 +154,8 @@ KOKKOS_INLINE_FUNCTION Real reduction_var<Var::gas_pressure>(REDUCE_FUNCTION_ARG
     return eos.PressureFromDensityInternalEnergy(P(m_p.RHO, k, j, i), sie, lambda);
     // return (gam - 1) * P(m_p.UU, k, j, i);
 }
-template<>
-KOKKOS_INLINE_FUNCTION Real reduction_var<Var::beta>(REDUCE_FUNCTION_ARGS)
+template<typename GeomT>
+KOKKOS_INLINE_FUNCTION Real reduction_var(VarTag<Var::beta>, REDUCE_FUNCTION_ARGS)
 {
     FourVectors Dtmp;
     GRMHD::calc_4vecs(G, P, m_p, k, j, i, Loci::center, Dtmp);
@@ -166,69 +168,69 @@ KOKKOS_INLINE_FUNCTION Real reduction_var<Var::beta>(REDUCE_FUNCTION_ARGS)
 }
 
 // Stuff that should be conserved
-template<>
-KOKKOS_INLINE_FUNCTION Real reduction_var<Var::rhou0>(REDUCE_FUNCTION_ARGS)
+template<typename GeomT>
+KOKKOS_INLINE_FUNCTION Real reduction_var(VarTag<Var::rhou0>, REDUCE_FUNCTION_ARGS)
 {
     return U(m_u.RHO, k, j, i);
 }
-template<>
-KOKKOS_INLINE_FUNCTION Real reduction_var<Var::mix_T00>(REDUCE_FUNCTION_ARGS)
+template<typename GeomT>
+KOKKOS_INLINE_FUNCTION Real reduction_var(VarTag<Var::mix_T00>, REDUCE_FUNCTION_ARGS)
 {
     return U(m_u.UU, k, j, i);
 }
-template<>
-KOKKOS_INLINE_FUNCTION Real reduction_var<Var::mix_T01>(REDUCE_FUNCTION_ARGS)
+template<typename GeomT>
+KOKKOS_INLINE_FUNCTION Real reduction_var(VarTag<Var::mix_T01>, REDUCE_FUNCTION_ARGS)
 {
     return U(m_u.U1, k, j, i);
 }
-template<>
-KOKKOS_INLINE_FUNCTION Real reduction_var<Var::mix_T02>(REDUCE_FUNCTION_ARGS)
+template<typename GeomT>
+KOKKOS_INLINE_FUNCTION Real reduction_var(VarTag<Var::mix_T02>, REDUCE_FUNCTION_ARGS)
 {
     return U(m_u.U2, k, j, i);
 }
-template<>
-KOKKOS_INLINE_FUNCTION Real reduction_var<Var::mix_T03>(REDUCE_FUNCTION_ARGS)
+template<typename GeomT>
+KOKKOS_INLINE_FUNCTION Real reduction_var(VarTag<Var::mix_T03>, REDUCE_FUNCTION_ARGS)
 {
     return U(m_u.U3, k, j, i);
 }
-template<>
-KOKKOS_INLINE_FUNCTION Real reduction_var<Var::abs_rhou0>(REDUCE_FUNCTION_ARGS)
+template<typename GeomT>
+KOKKOS_INLINE_FUNCTION Real reduction_var(VarTag<Var::abs_rhou0>, REDUCE_FUNCTION_ARGS)
 {
     return m::abs(U(m_u.RHO, k, j, i));
 }
-template<>
-KOKKOS_INLINE_FUNCTION Real reduction_var<Var::abs_mix_T00>(REDUCE_FUNCTION_ARGS)
+template<typename GeomT>
+KOKKOS_INLINE_FUNCTION Real reduction_var(VarTag<Var::abs_mix_T00>, REDUCE_FUNCTION_ARGS)
 {
     return m::abs(U(m_u.UU, k, j, i));
 }
-template<>
-KOKKOS_INLINE_FUNCTION Real reduction_var<Var::abs_mix_T01>(REDUCE_FUNCTION_ARGS)
+template<typename GeomT>
+KOKKOS_INLINE_FUNCTION Real reduction_var(VarTag<Var::abs_mix_T01>, REDUCE_FUNCTION_ARGS)
 {
     return m::abs(U(m_u.U1, k, j, i));
 }
-template<>
-KOKKOS_INLINE_FUNCTION Real reduction_var<Var::abs_mix_T02>(REDUCE_FUNCTION_ARGS)
+template<typename GeomT>
+KOKKOS_INLINE_FUNCTION Real reduction_var(VarTag<Var::abs_mix_T02>, REDUCE_FUNCTION_ARGS)
 {
     return m::abs(U(m_u.U2, k, j, i));
 }
-template<>
-KOKKOS_INLINE_FUNCTION Real reduction_var<Var::abs_mix_T03>(REDUCE_FUNCTION_ARGS)
+template<typename GeomT>
+KOKKOS_INLINE_FUNCTION Real reduction_var(VarTag<Var::abs_mix_T03>, REDUCE_FUNCTION_ARGS)
 {
     return m::abs(U(m_u.U3, k, j, i));
 }
 
 // Accretion rates: return a zone's contribution to the surface integral
 // forming each rate measurement.
-template<>
-KOKKOS_INLINE_FUNCTION Real reduction_var<Var::mdot>(REDUCE_FUNCTION_ARGS)
+template<typename GeomT>
+KOKKOS_INLINE_FUNCTION Real reduction_var(VarTag<Var::mdot>, REDUCE_FUNCTION_ARGS)
 {
     Real ucon[GR_DIM];
     GRMHD::calc_ucon(G, P, m_p, k, j, i, Loci::center, ucon);
     // \dot{M} == \int rho * u^1 * gdet * dx2 * dx3
     return -P(m_p.RHO, k, j, i) * ucon[X1DIR] * G.gdet(Loci::center, j, i);
 }
-template<>
-KOKKOS_INLINE_FUNCTION Real reduction_var<Var::edot>(REDUCE_FUNCTION_ARGS)
+template<typename GeomT>
+KOKKOS_INLINE_FUNCTION Real reduction_var(VarTag<Var::edot>, REDUCE_FUNCTION_ARGS)
 {
     FourVectors Dtmp;
     Real T1[GR_DIM];
@@ -237,8 +239,8 @@ KOKKOS_INLINE_FUNCTION Real reduction_var<Var::edot>(REDUCE_FUNCTION_ARGS)
     // \dot{E} == \int - T^1_0 * gdet * dx2 * dx3
     return -T1[X0DIR] * G.gdet(Loci::center, j, i);
 }
-template<>
-KOKKOS_INLINE_FUNCTION Real reduction_var<Var::ldot>(REDUCE_FUNCTION_ARGS)
+template<typename GeomT>
+KOKKOS_INLINE_FUNCTION Real reduction_var(VarTag<Var::ldot>, REDUCE_FUNCTION_ARGS)
 {
     FourVectors Dtmp;
     Real T1[GR_DIM];
@@ -249,181 +251,181 @@ KOKKOS_INLINE_FUNCTION Real reduction_var<Var::ldot>(REDUCE_FUNCTION_ARGS)
 }
 
 // Then we can define the same with fluxes.
-template<>
-KOKKOS_INLINE_FUNCTION Real reduction_var<Var::mdot_flux>(REDUCE_FUNCTION_ARGS)
+template<typename GeomT>
+KOKKOS_INLINE_FUNCTION Real reduction_var(VarTag<Var::mdot_flux>, REDUCE_FUNCTION_ARGS)
 {
     return -F.flux(X1DIR, m_u.RHO, k, j, i);
 }
-template<>
-KOKKOS_INLINE_FUNCTION Real reduction_var<Var::edot_flux>(REDUCE_FUNCTION_ARGS)
+template<typename GeomT>
+KOKKOS_INLINE_FUNCTION Real reduction_var(VarTag<Var::edot_flux>, REDUCE_FUNCTION_ARGS)
 {
     // flux(UU) == (T^1_0 + rho*u^1) * gdet,
     // so this is -T^1_0 * gdet,
     // with the same sign convention as Var::edot above
     return -(F.flux(X1DIR, m_u.UU, k, j, i) - F.flux(X1DIR, m_u.RHO, k, j, i));
 }
-template<>
-KOKKOS_INLINE_FUNCTION Real reduction_var<Var::ldot_flux>(REDUCE_FUNCTION_ARGS)
+template<typename GeomT>
+KOKKOS_INLINE_FUNCTION Real reduction_var(VarTag<Var::ldot_flux>, REDUCE_FUNCTION_ARGS)
 {
     return F.flux(X1DIR, m_u.U3, k, j, i);
 }
 
 // Amount of conserved fluid vars added to grid/subtracted from grid
-template<>
-KOKKOS_INLINE_FUNCTION Real reduction_var<Var::rhou0add>(REDUCE_FUNCTION_ARGS)
+template<typename GeomT>
+KOKKOS_INLINE_FUNCTION Real reduction_var(VarTag<Var::rhou0add>, REDUCE_FUNCTION_ARGS)
 {
     return U(m_u.RHOADD, k, j, i) > 0. ? U(m_u.RHOADD, k, j, i) : 0.;
 }
-template<>
-KOKKOS_INLINE_FUNCTION Real reduction_var<Var::T00add>(REDUCE_FUNCTION_ARGS)
+template<typename GeomT>
+KOKKOS_INLINE_FUNCTION Real reduction_var(VarTag<Var::T00add>, REDUCE_FUNCTION_ARGS)
 {
     return U(m_u.T0ADD, k, j, i) > 0. ? U(m_u.T0ADD, k, j, i) : 0.;
 }
-template<>
-KOKKOS_INLINE_FUNCTION Real reduction_var<Var::T01add>(REDUCE_FUNCTION_ARGS)
+template<typename GeomT>
+KOKKOS_INLINE_FUNCTION Real reduction_var(VarTag<Var::T01add>, REDUCE_FUNCTION_ARGS)
 {
     return U(m_u.T1ADD, k, j, i) > 0. ? U(m_u.T1ADD, k, j, i) : 0.;
 }
-template<>
-KOKKOS_INLINE_FUNCTION Real reduction_var<Var::T02add>(REDUCE_FUNCTION_ARGS)
+template<typename GeomT>
+KOKKOS_INLINE_FUNCTION Real reduction_var(VarTag<Var::T02add>, REDUCE_FUNCTION_ARGS)
 {
     return U(m_u.T2ADD, k, j, i) > 0. ? U(m_u.T2ADD, k, j, i) : 0.;
 }
-template<>
-KOKKOS_INLINE_FUNCTION Real reduction_var<Var::T03add>(REDUCE_FUNCTION_ARGS)
+template<typename GeomT>
+KOKKOS_INLINE_FUNCTION Real reduction_var(VarTag<Var::T03add>, REDUCE_FUNCTION_ARGS)
 {
     return U(m_u.T3ADD, k, j, i) > 0. ? U(m_u.T3ADD, k, j, i) : 0.;
 }
 
-template<>
-KOKKOS_INLINE_FUNCTION Real reduction_var<Var::rhou0sub>(REDUCE_FUNCTION_ARGS)
+template<typename GeomT>
+KOKKOS_INLINE_FUNCTION Real reduction_var(VarTag<Var::rhou0sub>, REDUCE_FUNCTION_ARGS)
 {
     return U(m_u.RHOADD, k, j, i) < 0. ? U(m_u.RHOADD, k, j, i) : 0.;
 }
-template<>
-KOKKOS_INLINE_FUNCTION Real reduction_var<Var::T00sub>(REDUCE_FUNCTION_ARGS)
+template<typename GeomT>
+KOKKOS_INLINE_FUNCTION Real reduction_var(VarTag<Var::T00sub>, REDUCE_FUNCTION_ARGS)
 {
     return U(m_u.T0ADD, k, j, i) < 0. ? U(m_u.T0ADD, k, j, i) : 0.;
 }
-template<>
-KOKKOS_INLINE_FUNCTION Real reduction_var<Var::T01sub>(REDUCE_FUNCTION_ARGS)
+template<typename GeomT>
+KOKKOS_INLINE_FUNCTION Real reduction_var(VarTag<Var::T01sub>, REDUCE_FUNCTION_ARGS)
 {
     return U(m_u.T1ADD, k, j, i) < 0. ? U(m_u.T1ADD, k, j, i) : 0.;
 }
-template<>
-KOKKOS_INLINE_FUNCTION Real reduction_var<Var::T02sub>(REDUCE_FUNCTION_ARGS)
+template<typename GeomT>
+KOKKOS_INLINE_FUNCTION Real reduction_var(VarTag<Var::T02sub>, REDUCE_FUNCTION_ARGS)
 {
     return U(m_u.T2ADD, k, j, i) < 0. ? U(m_u.T2ADD, k, j, i) : 0.;
 }
-template<>
-KOKKOS_INLINE_FUNCTION Real reduction_var<Var::T03sub>(REDUCE_FUNCTION_ARGS)
+template<typename GeomT>
+KOKKOS_INLINE_FUNCTION Real reduction_var(VarTag<Var::T03sub>, REDUCE_FUNCTION_ARGS)
 {
     return U(m_u.T3ADD, k, j, i) < 0. ? U(m_u.T3ADD, k, j, i) : 0.;
 }
 // Total change as a check
-template<>
-KOKKOS_INLINE_FUNCTION Real reduction_var<Var::rhou0change>(REDUCE_FUNCTION_ARGS)
+template<typename GeomT>
+KOKKOS_INLINE_FUNCTION Real reduction_var(VarTag<Var::rhou0change>, REDUCE_FUNCTION_ARGS)
 {
     return U(m_u.RHOADD, k, j, i);
 }
-template<>
-KOKKOS_INLINE_FUNCTION Real reduction_var<Var::T00change>(REDUCE_FUNCTION_ARGS)
+template<typename GeomT>
+KOKKOS_INLINE_FUNCTION Real reduction_var(VarTag<Var::T00change>, REDUCE_FUNCTION_ARGS)
 {
     return U(m_u.T0ADD, k, j, i);
 }
-template<>
-KOKKOS_INLINE_FUNCTION Real reduction_var<Var::T01change>(REDUCE_FUNCTION_ARGS)
+template<typename GeomT>
+KOKKOS_INLINE_FUNCTION Real reduction_var(VarTag<Var::T01change>, REDUCE_FUNCTION_ARGS)
 {
     return U(m_u.T1ADD, k, j, i);
 }
-template<>
-KOKKOS_INLINE_FUNCTION Real reduction_var<Var::T02change>(REDUCE_FUNCTION_ARGS)
+template<typename GeomT>
+KOKKOS_INLINE_FUNCTION Real reduction_var(VarTag<Var::T02change>, REDUCE_FUNCTION_ARGS)
 {
     return U(m_u.T2ADD, k, j, i);
 }
-template<>
-KOKKOS_INLINE_FUNCTION Real reduction_var<Var::T03change>(REDUCE_FUNCTION_ARGS)
+template<typename GeomT>
+KOKKOS_INLINE_FUNCTION Real reduction_var(VarTag<Var::T03change>, REDUCE_FUNCTION_ARGS)
 {
     return U(m_u.T3ADD, k, j, i);
 }
 
 // Fluxes of conserved fluid vars, X1
-template<>
-KOKKOS_INLINE_FUNCTION Real reduction_var<Var::Uflux1RHO>(REDUCE_FUNCTION_ARGS)
+template<typename GeomT>
+KOKKOS_INLINE_FUNCTION Real reduction_var(VarTag<Var::Uflux1RHO>, REDUCE_FUNCTION_ARGS)
 {
     return F.flux(X1DIR, m_u.RHO, k, j, i);
 }
-template<>
-KOKKOS_INLINE_FUNCTION Real reduction_var<Var::Uflux1UU>(REDUCE_FUNCTION_ARGS)
+template<typename GeomT>
+KOKKOS_INLINE_FUNCTION Real reduction_var(VarTag<Var::Uflux1UU>, REDUCE_FUNCTION_ARGS)
 {
     return F.flux(X1DIR, m_u.UU, k, j, i);
 }
-template<>
-KOKKOS_INLINE_FUNCTION Real reduction_var<Var::Uflux1U1>(REDUCE_FUNCTION_ARGS)
+template<typename GeomT>
+KOKKOS_INLINE_FUNCTION Real reduction_var(VarTag<Var::Uflux1U1>, REDUCE_FUNCTION_ARGS)
 {
     return F.flux(X1DIR, m_u.U1, k, j, i);
 }
-template<>
-KOKKOS_INLINE_FUNCTION Real reduction_var<Var::Uflux1U2>(REDUCE_FUNCTION_ARGS)
+template<typename GeomT>
+KOKKOS_INLINE_FUNCTION Real reduction_var(VarTag<Var::Uflux1U2>, REDUCE_FUNCTION_ARGS)
 {
     return F.flux(X1DIR, m_u.U2, k, j, i);
 }
-template<>
-KOKKOS_INLINE_FUNCTION Real reduction_var<Var::Uflux1U3>(REDUCE_FUNCTION_ARGS)
+template<typename GeomT>
+KOKKOS_INLINE_FUNCTION Real reduction_var(VarTag<Var::Uflux1U3>, REDUCE_FUNCTION_ARGS)
 {
     return F.flux(X1DIR, m_u.U3, k, j, i);
 }
 
 // Fluxes of conserved fluid vars, X2
-template<>
-KOKKOS_INLINE_FUNCTION Real reduction_var<Var::Uflux2RHO>(REDUCE_FUNCTION_ARGS)
+template<typename GeomT>
+KOKKOS_INLINE_FUNCTION Real reduction_var(VarTag<Var::Uflux2RHO>, REDUCE_FUNCTION_ARGS)
 {
     return F.flux(X2DIR, m_u.RHO, k, j, i);
 }
-template<>
-KOKKOS_INLINE_FUNCTION Real reduction_var<Var::Uflux2UU>(REDUCE_FUNCTION_ARGS)
+template<typename GeomT>
+KOKKOS_INLINE_FUNCTION Real reduction_var(VarTag<Var::Uflux2UU>, REDUCE_FUNCTION_ARGS)
 {
     return F.flux(X2DIR, m_u.UU, k, j, i);
 }
-template<>
-KOKKOS_INLINE_FUNCTION Real reduction_var<Var::Uflux2U1>(REDUCE_FUNCTION_ARGS)
+template<typename GeomT>
+KOKKOS_INLINE_FUNCTION Real reduction_var(VarTag<Var::Uflux2U1>, REDUCE_FUNCTION_ARGS)
 {
     return F.flux(X2DIR, m_u.U1, k, j, i);
 }
-template<>
-KOKKOS_INLINE_FUNCTION Real reduction_var<Var::Uflux2U2>(REDUCE_FUNCTION_ARGS)
+template<typename GeomT>
+KOKKOS_INLINE_FUNCTION Real reduction_var(VarTag<Var::Uflux2U2>, REDUCE_FUNCTION_ARGS)
 {
     return F.flux(X2DIR, m_u.U2, k, j, i);
 }
-template<>
-KOKKOS_INLINE_FUNCTION Real reduction_var<Var::Uflux2U3>(REDUCE_FUNCTION_ARGS)
+template<typename GeomT>
+KOKKOS_INLINE_FUNCTION Real reduction_var(VarTag<Var::Uflux2U3>, REDUCE_FUNCTION_ARGS)
 {
     return F.flux(X2DIR, m_u.U3, k, j, i);
 }
 
 // Fluxes of conserved fluid vars, X3
-template<>
-KOKKOS_INLINE_FUNCTION Real reduction_var<Var::Uflux3RHO>(REDUCE_FUNCTION_ARGS)
+template<typename GeomT>
+KOKKOS_INLINE_FUNCTION Real reduction_var(VarTag<Var::Uflux3RHO>, REDUCE_FUNCTION_ARGS)
 {
     return F.flux(X3DIR, m_u.RHO, k, j, i);
 }
-template<>
-KOKKOS_INLINE_FUNCTION Real reduction_var<Var::Uflux3UU>(REDUCE_FUNCTION_ARGS)
+template<typename GeomT>
+KOKKOS_INLINE_FUNCTION Real reduction_var(VarTag<Var::Uflux3UU>, REDUCE_FUNCTION_ARGS)
 {
     return F.flux(X3DIR, m_u.UU, k, j, i);
 }
-template<>
-KOKKOS_INLINE_FUNCTION Real reduction_var<Var::Uflux3U1>(REDUCE_FUNCTION_ARGS)
+template<typename GeomT>
+KOKKOS_INLINE_FUNCTION Real reduction_var(VarTag<Var::Uflux3U1>, REDUCE_FUNCTION_ARGS)
 {
     return F.flux(X3DIR, m_u.U1, k, j, i);
 }
-template<>
-KOKKOS_INLINE_FUNCTION Real reduction_var<Var::Uflux3U2>(REDUCE_FUNCTION_ARGS)
+template<typename GeomT>
+KOKKOS_INLINE_FUNCTION Real reduction_var(VarTag<Var::Uflux3U2>, REDUCE_FUNCTION_ARGS)
 {
     return F.flux(X3DIR, m_u.U2, k, j, i);
 }
-template<>
-KOKKOS_INLINE_FUNCTION Real reduction_var<Var::Uflux3U3>(REDUCE_FUNCTION_ARGS)
+template<typename GeomT>
+KOKKOS_INLINE_FUNCTION Real reduction_var(VarTag<Var::Uflux3U3>, REDUCE_FUNCTION_ARGS)
 {
     return F.flux(X3DIR, m_u.U3, k, j, i);
 }
@@ -432,8 +434,8 @@ KOKKOS_INLINE_FUNCTION Real reduction_var<Var::Uflux3U3>(REDUCE_FUNCTION_ARGS)
 // L == \int j * gdet * dx1 * dx2 * dx3, over r_eh < r < rmax, theta_min < th < theta_max
 // (see Reductions::EHTLumProxy)
 // j == rho^3 / p^2 * exp(-C * (rho^2 / (B * p^2))^(1/3))
-template<>
-KOKKOS_INLINE_FUNCTION Real reduction_var<Var::eht_lum>(REDUCE_FUNCTION_ARGS)
+template<typename GeomT>
+KOKKOS_INLINE_FUNCTION Real reduction_var(VarTag<Var::eht_lum>, REDUCE_FUNCTION_ARGS)
 {
     FourVectors Dtmp;
     GRMHD::calc_4vecs(G, P, m_p, k, j, i, Loci::center, Dtmp);
@@ -454,8 +456,8 @@ KOKKOS_INLINE_FUNCTION Real reduction_var<Var::eht_lum>(REDUCE_FUNCTION_ARGS)
 // Meant to be summed over a shell, see Reductions::JetLumAtEH/JetLumAtR
 // P_jet == \int (-T^1_0 - rho * u^1) * gdet * dx2 * dx3, for sigma > 1
 // TODO version w/E&M power only.  Needs "calc_tensor_EM"
-template<>
-KOKKOS_INLINE_FUNCTION Real reduction_var<Var::jet_lum>(REDUCE_FUNCTION_ARGS)
+template<typename GeomT>
+KOKKOS_INLINE_FUNCTION Real reduction_var(VarTag<Var::jet_lum>, REDUCE_FUNCTION_ARGS)
 {
     FourVectors Dtmp;
     Real T1[GR_DIM];
@@ -471,8 +473,8 @@ KOKKOS_INLINE_FUNCTION Real reduction_var<Var::jet_lum>(REDUCE_FUNCTION_ARGS)
 }
 
 // Diagnostics.  Still have to return Real so we get creative.
-template<>
-KOKKOS_INLINE_FUNCTION Real reduction_var<Var::zero_ctop>(REDUCE_FUNCTION_ARGS)
+template<typename GeomT>
+KOKKOS_INLINE_FUNCTION Real reduction_var(VarTag<Var::zero_ctop>, REDUCE_FUNCTION_ARGS)
 {
     Real is_zero = 0;
     VLOOP {
@@ -488,8 +490,8 @@ KOKKOS_INLINE_FUNCTION Real reduction_var<Var::zero_ctop>(REDUCE_FUNCTION_ARGS)
 
     return is_zero;
 }
-template<>
-KOKKOS_INLINE_FUNCTION Real reduction_var<Var::nan_ctop>(REDUCE_FUNCTION_ARGS)
+template<typename GeomT>
+KOKKOS_INLINE_FUNCTION Real reduction_var(VarTag<Var::nan_ctop>, REDUCE_FUNCTION_ARGS)
 {
     Real is_nan = 0.;
     VLOOP {
@@ -507,8 +509,8 @@ KOKKOS_INLINE_FUNCTION Real reduction_var<Var::nan_ctop>(REDUCE_FUNCTION_ARGS)
     return is_nan;
 }
 
-template<>
-KOKKOS_INLINE_FUNCTION Real reduction_var<Var::neg_rhout>(REDUCE_FUNCTION_ARGS)
+template<typename GeomT>
+KOKKOS_INLINE_FUNCTION Real reduction_var(VarTag<Var::neg_rhout>, REDUCE_FUNCTION_ARGS)
 {
     Real is_neg = 0.;
     if (U(m_u.RHO, k, j, i) < 0.) {
@@ -521,8 +523,8 @@ KOKKOS_INLINE_FUNCTION Real reduction_var<Var::neg_rhout>(REDUCE_FUNCTION_ARGS)
     }
     return is_neg;
 }
-template<>
-KOKKOS_INLINE_FUNCTION Real reduction_var<Var::neg_u>(REDUCE_FUNCTION_ARGS)
+template<typename GeomT>
+KOKKOS_INLINE_FUNCTION Real reduction_var(VarTag<Var::neg_u>, REDUCE_FUNCTION_ARGS)
 {
     Real is_neg = 0.;
     if (P(m_p.UU, k, j, i) < 0.) {
@@ -535,8 +537,8 @@ KOKKOS_INLINE_FUNCTION Real reduction_var<Var::neg_u>(REDUCE_FUNCTION_ARGS)
     }
     return is_neg;
 }
-template<>
-KOKKOS_INLINE_FUNCTION Real reduction_var<Var::neg_rho>(REDUCE_FUNCTION_ARGS)
+template<typename GeomT>
+KOKKOS_INLINE_FUNCTION Real reduction_var(VarTag<Var::neg_rho>, REDUCE_FUNCTION_ARGS)
 {
     Real is_neg = 0.;
     if (P(m_p.RHO, k, j, i) < 0.) {
