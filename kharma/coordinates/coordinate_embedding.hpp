@@ -589,16 +589,30 @@ class CoordinateEmbedding
                 vcon_native[mu] += dXdx_temp[mu][nu] * vcon_embed[nu];
         }
     }
-    // Covariant are opposite
+    // Covariant are opposite: use opposite dXdx matrices and use the transpose
     KOKKOS_INLINE_FUNCTION void cov_vec_to_native(const GReal Xnative[GR_DIM],
         const GReal vcov_embed[GR_DIM], GReal vcov_native[GR_DIM]) const
     {
-        con_vec_to_embed(Xnative, vcov_embed, vcov_native);
+        Real dxdX_temp[GR_DIM][GR_DIM];
+        dxdX(Xnative, dxdX_temp);
+        DLOOP1 {
+            vcov_native[mu] = 0;
+            for (int nu = 0; nu < GR_DIM; ++nu)
+                // Must transpose, so cannot reuse the implementation
+                vcov_native[mu] += dxdX_temp[nu][mu] * vcov_embed[nu];
+        }
     }
     KOKKOS_INLINE_FUNCTION void cov_vec_to_embed(const GReal Xnative[GR_DIM],
         const GReal vcov_native[GR_DIM], GReal vcov_embed[GR_DIM]) const
     {
-        con_vec_to_native(Xnative, vcov_native, vcov_embed);
+        Real dXdx_temp[GR_DIM][GR_DIM];
+        dXdx(Xnative, dXdx_temp);
+        DLOOP1 {
+            vcov_embed[mu] = 0;
+            for (int nu = 0; nu < GR_DIM; ++nu)
+                // Must transpose, so cannot reuse the implementation
+                vcov_embed[mu] += dXdx_temp[nu][mu] * vcov_native[nu];
+        }
     }
 
     // TENSOR TRANSFORMS
@@ -635,16 +649,38 @@ class CoordinateEmbedding
             }
         }
     }
-    // Con are opposite
+    // Con use opposite dXdx matrices and need to transpose them
     KOKKOS_INLINE_FUNCTION void con_tensor_to_embed(const GReal Xnative[GR_DIM],
         const GReal tcon_native[GR_DIM][GR_DIM], GReal tcon_embed[GR_DIM][GR_DIM]) const
     {
-        cov_tensor_to_native(Xnative, tcon_native, tcon_embed);
+        Real dxdX_temp[GR_DIM][GR_DIM];
+        dxdX(Xnative, dxdX_temp);
+
+        DLOOP2 {
+            tcon_embed[mu][nu] = 0;
+            for (int lam = 0; lam < GR_DIM; ++lam) {
+                for (int kap = 0; kap < GR_DIM; ++kap) {
+                    tcon_embed[mu][nu] +=
+                        tcon_native[lam][kap] * dxdX_temp[mu][lam] * dxdX_temp[nu][kap];
+                }
+            }
+        }
     }
     KOKKOS_INLINE_FUNCTION void con_tensor_to_native(const GReal Xnative[GR_DIM],
         const GReal tcon_embed[GR_DIM][GR_DIM], GReal tcon_native[GR_DIM][GR_DIM]) const
     {
-        cov_tensor_to_embed(Xnative, tcon_embed, tcon_native);
+        Real dXdx_temp[GR_DIM][GR_DIM];
+        dXdx(Xnative, dXdx_temp);
+
+        DLOOP2 {
+            tcon_native[mu][nu] = 0;
+            for (int lam = 0; lam < GR_DIM; lam++) {
+                for (int kap = 0; kap < GR_DIM; kap++) {
+                    tcon_native[mu][nu] +=
+                        tcon_embed[lam][kap] * dXdx_temp[mu][lam] * dXdx_temp[nu][kap];
+                }
+            }
+        }
     }
 
     // And then derived metric properties
