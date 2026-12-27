@@ -39,10 +39,12 @@
 #include "types.hpp"
 
 #include "radM1.hpp"
+#include "geometry/pack_geom.hpp"
 
 using namespace FMTorus;
 
-TaskStatus InitializeFMTorus(
+template<typename Geom>
+TaskStatus InitializeFMTorusGeom(
     std::shared_ptr<MeshBlockData<Real>>& rc, ParameterInput* pin)
 {
     auto pmb = rc->GetBlockPointer();
@@ -68,8 +70,8 @@ TaskStatus InitializeFMTorus(
     // but we don't know if it's KS or BL coordinates
     // Since we can't create a system and assign later, we just
     // rebuild copies of both based on the BH spin "a"
-    const auto& G = pmb->coords;
-    const GReal a = G.coords.get_a();
+    const GReal a = pmb->coords.coords.get_a();
+    const auto gpack = KGeometry::GetGeomPack<Geom>(rc.get());
 
     // Fishbone-Moncrief parameters
     Real l = lfish_calc(a, rmax);
@@ -91,6 +93,7 @@ TaskStatus InitializeFMTorus(
     pmb->par_for("fm_torus_init", ks, ke, js, je, is, ie,
         KOKKOS_LAMBDA(const int& k, const int& j, const int& i)
         {
+            const auto G = KGeometry::MakePackGeom<Geom>(gpack,0);
             GReal Xnative[GR_DIM], Xembed[GR_DIM], Xmidplane[GR_DIM];
             G.coord(k, j, i, Loci::center, Xnative);
             G.coord_embed(k, j, i, Loci::center, Xembed);
@@ -192,6 +195,7 @@ TaskStatus InitializeFMTorus(
         "fm_torus_maxrho", 0, nx1,
         KOKKOS_LAMBDA(const int& i, parthenon::Real& local_result)
         {
+            const auto G = KGeometry::MakePackGeom<Geom>(gpack,0);
             GReal x1 = x1min + i * dx;
             // GReal x2 = x2min + j*dx;
             GReal Xnative[GR_DIM] = {0, x1, 0, 0};
@@ -250,4 +254,12 @@ TaskStatus InitializeFMTorus(
     }
 
     return TaskStatus::complete;
+}
+
+TaskStatus InitializeFMTorus(
+    std::shared_ptr<MeshBlockData<Real>>& rc, ParameterInput* pin)
+{
+    return KGeometry::Dispatch(rc->GetBlockPointer()->packages, [&](auto geom) {
+        return InitializeFMTorusGeom<decltype(geom)>(rc, pin);
+    });
 }

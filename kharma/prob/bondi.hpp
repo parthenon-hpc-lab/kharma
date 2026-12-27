@@ -149,7 +149,8 @@ KOKKOS_INLINE_FUNCTION void get_bondi_soln(const Real& r, const Real& rs,
     ur = -C1 / (Tn * r * r);
 }
 
-KOKKOS_INLINE_FUNCTION void get_prim_bondi(const GRCoordinates& G, const bool diffinit,
+template<typename GeomT>
+KOKKOS_INLINE_FUNCTION void get_prim_bondi(const GeomT& G, const bool diffinit,
     const Real& rs, const Real& mdot, const Real& gam, const Real ur_frac,
     const Real uphi, const Real rin_bondi, const Real bondi_clear_angle,
     const bool fill_interior, Real& rho, Real& u, Real u_prim[NVEC], const int& k,

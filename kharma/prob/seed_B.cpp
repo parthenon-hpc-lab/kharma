@@ -44,6 +44,7 @@
 #include "flux.hpp"
 #include "fm_torus.hpp"
 #include "grmhd_functions.hpp"
+#include "geometry/pack_geom.hpp"
 
 using namespace parthenon;
 
@@ -83,8 +84,8 @@ Real MinBeta(MeshData<Real>* md)
         Real>(md);
 }
 
-template<BSeedType Seed>
-TaskStatus SeedBFieldType(MeshBlockData<Real>* rc, ParameterInput* pin,
+template<BSeedType Seed, typename Geom>
+TaskStatus SeedBFieldTypeGeom(MeshBlockData<Real>* rc, ParameterInput* pin,
     IndexDomain domain = IndexDomain::entire)
 {
     auto pmb = rc->GetBlockPointer();
@@ -93,7 +94,8 @@ TaskStatus SeedBFieldType(MeshBlockData<Real>* rc, ParameterInput* pin,
     // Fields
     GridScalar rho = rc->Get("prims.rho").data;
     GridScalar u = rc->Get("prims.u").data;
-    const auto& G = pmb->coords;
+    const auto& Gpos = pmb->coords;
+    const auto gpack = KGeometry::GetGeomPack<Geom>(rc);
 
     // Parameters
     std::string b_field_type = pin->GetString("b_field", "type");
@@ -160,6 +162,7 @@ TaskStatus SeedBFieldType(MeshBlockData<Real>* rc, ParameterInput* pin,
             pmb->par_for("B_field_B1", b1.ks, b1.ke, b1.js, b1.je, b1.is, b1.ie,
                          KOKKOS_LAMBDA(const int& k, const int& j, const int& i)
                 {
+                    const auto G = KGeometry::MakePackGeom<Geom>(gpack,0);
                     GReal Xembed[GR_DIM];
                     double null1, null2;
                     // TODO handle calling Seed() mid-run and adding field
@@ -174,6 +177,7 @@ TaskStatus SeedBFieldType(MeshBlockData<Real>* rc, ParameterInput* pin,
             pmb->par_for("B_field_B2", b2.ks, b2.ke, b2.js, b2.je, b2.is, b2.ie,
                          KOKKOS_LAMBDA(const int& k, const int& j, const int& i)
                 {
+                    const auto G = KGeometry::MakePackGeom<Geom>(gpack,0);
                     GReal Xembed[GR_DIM];
                     double null1, null2;
                     G.coord_embed(k, j, i, Loci::face2, Xembed);
@@ -187,6 +191,7 @@ TaskStatus SeedBFieldType(MeshBlockData<Real>* rc, ParameterInput* pin,
             pmb->par_for("B_field_B2", b3.ks, b3.ke, b3.js, b3.je, b3.is, b3.ie,
                          KOKKOS_LAMBDA(const int& k, const int& j, const int& i)
                 {
+                    const auto G = KGeometry::MakePackGeom<Geom>(gpack,0);
                     GReal Xembed[GR_DIM];
                     double null1, null2;
                     G.coord_embed(k, j, i, Loci::face3, Xembed);
@@ -203,6 +208,7 @@ TaskStatus SeedBFieldType(MeshBlockData<Real>* rc, ParameterInput* pin,
             pmb->par_for("B_field_B", b.ks, b.ke, b.js, b.je, b.is, b.ie,
                          KOKKOS_LAMBDA(const int& k, const int& j, const int& i)
                 {
+                    const auto G = KGeometry::MakePackGeom<Geom>(gpack,0);
                     GReal Xembed[GR_DIM];
                     G.coord_embed(k, j, i, Loci::center, Xembed);
                     const GReal gdet = G.gdet(Loci::center, j, i);
@@ -222,7 +228,7 @@ TaskStatus SeedBFieldType(MeshBlockData<Real>* rc, ParameterInput* pin,
         Real A0 = pin->GetOrAddReal("b_field", "A0", 0.);
         Real min_A = pin->GetOrAddReal("b_field", "min_A", 0.2);
         // Init-specific loads
-        const Real a = G.coords.get_a();
+        const Real a = Gpos.coords.get_a();
         const SphBLCoords bl(a);
         Real rin, rmax, gamma1, kappa, rho_norm, arg1, n, rs, rb;
         Real tilt = 0; // Needs to be initialized
@@ -321,8 +327,8 @@ TaskStatus SeedBFieldType(MeshBlockData<Real>* rc, ParameterInput* pin,
             {
                 GReal Xnative[GR_DIM];
                 GReal Xembed[GR_DIM], Xmidplane[GR_DIM];
-                G.coord(k, j, i, Loci::corner, Xnative);
-                G.coord_embed(k, j, i, Loci::corner, Xembed);
+                Gpos.coord(k, j, i, Loci::corner, Xnative);
+                Gpos.coord_embed(k, j, i, Loci::corner, Xembed);
                 // What are our corresponding "midplane" values for evaluating the
                 // function?
                 rotate_polar(Xembed, tilt, Xmidplane);
@@ -333,7 +339,7 @@ TaskStatus SeedBFieldType(MeshBlockData<Real>* rc, ParameterInput* pin,
                 const GReal cth = cos(th);
 
                 // In case we need zone sizes
-                const GReal dxc[GR_DIM] = {0., G.Dxc<1>(i), G.Dxc<2>(j), G.Dxc<3>(k)};
+                const GReal dxc[GR_DIM] = {0., Gpos.Dxc<1>(i), Gpos.Dxc<2>(j), Gpos.Dxc<3>(k)};
 
                 // This is written under the assumption re-computed rho is more accurate
                 // than a bunch of averaging in a meaningful way.  Just use the average if
@@ -405,8 +411,8 @@ TaskStatus SeedBFieldType(MeshBlockData<Real>* rc, ParameterInput* pin,
                     // calculation involves an iterative solve for MKS/FMKS
                     GReal Xnative_midplane[GR_DIM] = {0},
                           gcon_midplane[GR_DIM][GR_DIM] = {0};
-                    G.coords.coord_to_native(Xmidplane, Xnative_midplane);
-                    G.coords.gcon_native(Xnative_midplane, gcon_midplane);
+                    Gpos.coords.coord_to_native(Xmidplane, Xnative_midplane);
+                    Gpos.coords.gcon_native(Xnative_midplane, gcon_midplane);
                     double A_untilt[GR_DIM] = {0};
                     DLOOP2
                         A_untilt[mu] += gcon_midplane[mu][nu] * A_untilt_lower[nu];
@@ -414,14 +420,14 @@ TaskStatus SeedBFieldType(MeshBlockData<Real>* rc, ParameterInput* pin,
                     // Then rotate
                     double A_tilt[GR_DIM] = {0};
                     double A_untilt_embed[GR_DIM] = {0}, A_tilt_embed[GR_DIM] = {0};
-                    G.coords.con_vec_to_embed(Xnative_midplane, A_untilt, A_untilt_embed);
+                    Gpos.coords.con_vec_to_embed(Xnative_midplane, A_untilt, A_untilt_embed);
                     rotate_polar_vec(
                         Xmidplane, A_untilt_embed, -tilt, Xembed, A_tilt_embed);
-                    G.coords.con_vec_to_native(Xnative, A_tilt_embed, A_tilt);
+                    Gpos.coords.con_vec_to_native(Xnative, A_tilt_embed, A_tilt);
 
                     // Lower the result as we need curl(A_mu).  Done at local zone.
                     double A_tilt_lower[GR_DIM] = {0}, gcov[GR_DIM][GR_DIM] = {0};
-                    G.coords.gcov_native(Xnative, gcov);
+                    Gpos.coords.gcov_native(Xnative, gcov);
                     DLOOP2
                         A_tilt_lower[mu] += gcov[mu][nu] * A_tilt[nu];
                     VLOOP
@@ -460,13 +466,13 @@ TaskStatus SeedBFieldType(MeshBlockData<Real>* rc, ParameterInput* pin,
                 pmb->par_for("B_field_B_3D", bl.ks, bl.ke, bl.js, bl.je, bl.is, bl.ie,
                              KOKKOS_LAMBDA(const int& k, const int& j, const int& i)
                     {
-                        B_FluxCT::averaged_curl_3D(G, A, B_U, k, j, i);
+                        B_FluxCT::averaged_curl_3D(Gpos, A, B_U, k, j, i);
                     });
             } else if (ndim > 1) {
                 pmb->par_for("B_field_B_2D", bl.ks, bl.ke, bl.js, bl.je, bl.is, bl.ie,
                              KOKKOS_LAMBDA(const int& k, const int& j, const int& i)
                     {
-                        B_FluxCT::averaged_curl_2D(G, A, B_U, k, j, i);
+                        B_FluxCT::averaged_curl_2D(Gpos, A, B_U, k, j, i);
                     });
             } else {
                 throw std::runtime_error("Must initialize 1D field directly!");
@@ -479,7 +485,7 @@ TaskStatus SeedBFieldType(MeshBlockData<Real>* rc, ParameterInput* pin,
                     KOKKOS_LAMBDA(const int& k, const int& j, const int& i)
                     {
                         GReal X[GR_DIM];
-                        G.coord(k, j, i, Loci::center, X);
+                        Gpos.coord(k, j, i, Loci::center, X);
 
                         if ((!should_fill) &&
                             (X[1] <
@@ -497,6 +503,15 @@ TaskStatus SeedBFieldType(MeshBlockData<Real>* rc, ParameterInput* pin,
 
         return TaskStatus::complete;
     }
+}
+
+template<BSeedType Seed>
+TaskStatus SeedBFieldType(MeshBlockData<Real>* rc, ParameterInput* pin,
+    IndexDomain domain = IndexDomain::entire)
+{
+    return KGeometry::Dispatch(rc->GetBlockPointer()->packages, [&](auto geom) {
+        return SeedBFieldTypeGeom<Seed, decltype(geom)>(rc, pin, domain);
+    });
 }
 
 TaskStatus SeedBField(MeshData<Real>* md, ParameterInput* pin)
@@ -571,6 +586,7 @@ TaskStatus SeedBField(MeshData<Real>* md, ParameterInput* pin)
     EndFlag();
     return status;
 }
+
 
 TaskStatus NormalizeBField(MeshData<Real>* md, ParameterInput* pin)
 {

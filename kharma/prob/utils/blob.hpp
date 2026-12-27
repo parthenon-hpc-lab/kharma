@@ -39,6 +39,7 @@
 
 #include "grmhd_functions.hpp"
 #include "pack.hpp"
+#include "geometry/pack_geom.hpp"
 
 #include <parthenon/parthenon.hpp>
 
@@ -49,14 +50,15 @@
  *
  * TODO MeshData
  */
-void InsertBlob(MeshBlockData<Real>* rc, ParameterInput* pin)
+ template<typename Geom>
+void InsertBlobGeom(MeshBlockData<Real>* rc, ParameterInput* pin)
 {
     auto pmb = rc->GetBlockPointer();
     PackIndexMap prims_map;
     auto P = GRMHD::PackMHDPrims(rc, prims_map);
     const VarMap m_p(prims_map, false);
 
-    GRCoordinates G = pmb->coords;
+    const auto gpack = KGeometry::GetGeomPack<Geom>(rc);
 
     Real desired_sigma = pin->GetOrAddReal("blob", "desired_sigma", 1.1);
     Real u_over_rho = pin->GetOrAddReal("blob", "u_over_rho", 50.0);
@@ -77,6 +79,7 @@ void InsertBlob(MeshBlockData<Real>* rc, ParameterInput* pin)
     pmb->par_for("insert_blob", kb.s, kb.e, jb.s, jb.e, ib.s, ib.e,
                  KOKKOS_LAMBDA(const int& k, const int& j, const int& i)
         {
+            const auto G = KGeometry::MakePackGeom<Geom>(gpack,0);
             Real X[GR_DIM];
             G.coord_embed(k, j, i, Loci::center, X);
             Real d = m::sqrt(blob_r * blob_r + X[1] * X[1] -
@@ -105,3 +108,11 @@ void InsertBlob(MeshBlockData<Real>* rc, ParameterInput* pin)
             }
         });
 }
+
+void InsertBlob(MeshBlockData<Real>* rc, ParameterInput* pin)
+{
+    KGeometry::Dispatch(rc->GetBlockPointer()->packages, [&](auto geom) {
+        InsertBlobGeom<decltype(geom)>(rc, pin);
+    });
+}
+

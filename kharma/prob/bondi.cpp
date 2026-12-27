@@ -38,6 +38,7 @@
 #include "floors.hpp"
 #include "flux.hpp"
 #include "flux_functions.hpp"
+#include "geometry/pack_geom.hpp"
 
 void AddBondiParameters(ParameterInput* pin, Packages_t& packages)
 {
@@ -132,7 +133,8 @@ TaskStatus InitializeBondi(std::shared_ptr<MeshBlockData<Real>>& rc, ParameterIn
     return TaskStatus::complete;
 }
 
-TaskStatus SetBondiImpl(
+template<typename Geom>
+TaskStatus SetBondiImplGeom(
     std::shared_ptr<MeshBlockData<Real>>& rc, IndexDomain domain, bool coarse)
 {
     auto pmb = rc->GetBlockPointer();
@@ -164,7 +166,7 @@ TaskStatus SetBondiImpl(
 
     const EMHD::EMHD_parameters& emhd_params = EMHD::GetEMHDParameters(pmb->packages);
 
-    GRCoordinates G = pmb->coords;
+    const auto gpack = KGeometry::GetGeomPack<Geom>(rc.get());
 
     // Set the Bondi conditions wherever we're asked
     auto bounds = coarse ? pmb->c_cellbounds : pmb->cellbounds;
@@ -180,6 +182,7 @@ TaskStatus SetBondiImpl(
     pmb->par_for("bondi_boundary", kb.s, kb.e, jb.s, jb.e, ib.s, ib.e,
                  KOKKOS_LAMBDA(const int& k, const int& j, const int& i)
         {
+            const auto G = KGeometry::MakePackGeom<Geom>(gpack, 0);
             Real rho, u;
             Real u_prim[NVEC];
             get_prim_bondi(G, diffinit, rs, mdot, gam, ur_frac, uphi, rin_bondi,
@@ -207,6 +210,7 @@ TaskStatus SetBondiImpl(
         pmb->par_for("bondi_viscous_boundary", kb.s, kb.e, jb.s, jb.e, ib.s, ib.e,
                      KOKKOS_LAMBDA(const int& k, const int& j, const int& i)
             {
+                const auto G = KGeometry::MakePackGeom<Geom>(gpack, 0);
                 GReal Xembed[GR_DIM];
                 G.coord_embed(k, j, i, Loci::center, Xembed);
                 GReal r = Xembed[1];
@@ -223,4 +227,12 @@ TaskStatus SetBondiImpl(
     }
 
     return TaskStatus::complete;
+}
+
+TaskStatus SetBondiImpl(
+    std::shared_ptr<MeshBlockData<Real>>& rc, IndexDomain domain, bool coarse)
+{
+    return KGeometry::Dispatch(rc->GetBlockPointer()->packages, [&](auto geom) {
+        return SetBondiImplGeom<decltype(geom)>(rc, domain, coarse);
+    });
 }

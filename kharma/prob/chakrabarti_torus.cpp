@@ -37,10 +37,12 @@
 #include "coordinate_utils.hpp"
 #include "floors.hpp"
 #include "types.hpp"
+#include "geometry/pack_geom.hpp"
 
 using namespace ChakrabartiTorus;
 
-TaskStatus InitializeChakrabartiTorus(
+template<typename Geom>
+TaskStatus InitializeChakrabartiTorusGeom(
     std::shared_ptr<MeshBlockData<Real>>& rc, ParameterInput* pin)
 {
     auto pmb = rc->GetBlockPointer();
@@ -66,9 +68,10 @@ TaskStatus InitializeChakrabartiTorus(
     // but we don't know if it's KS or BL coordinates
     // Since we can't create a system and assign later, we just
     // rebuild copies of both based on the BH spin "a"
-    const auto& G = pmb->coords;
-    const GReal a = G.coords.get_a();
+    const GReal a = pmb->coords.coords.get_a();
     const SphBLCoords bl(a);
+    const auto gpack = KGeometry::GetGeomPack<Geom>(rc.get());
+    
 
     // Chakrabarti torus parameters
     GReal cc, nn;
@@ -84,6 +87,7 @@ TaskStatus InitializeChakrabartiTorus(
     pmb->par_for("chakrabarti_torus_init", ks, ke, js, je, is, ie,
         KOKKOS_LAMBDA (const int &k, const int &j, const int &i)
         {
+            const auto G = KGeometry::MakePackGeom<Geom>(gpack,0);
             GReal Xnative[GR_DIM], Xembed[GR_DIM], Xmidplane[GR_DIM];
             G.coord(k, j, i, Loci::center, Xnative);
             G.coord_embed(k, j, i, Loci::center, Xembed);
@@ -154,4 +158,12 @@ TaskStatus InitializeChakrabartiTorus(
     Floors::ApplyInitialFloors(pin, rc.get(), IndexDomain::interior);
 
     return TaskStatus::complete;
+}
+
+TaskStatus InitializeChakrabartiTorus(
+    std::shared_ptr<MeshBlockData<Real>>& rc, ParameterInput* pin)
+{
+    return KGeometry::Dispatch(rc->GetBlockPointer()->packages, [&](auto geom) {
+        return InitializeChakrabartiTorusGeom<decltype(geom)>(rc, pin);
+    });
 }
