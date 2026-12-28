@@ -88,8 +88,8 @@ KOKKOS_INLINE_FUNCTION void Xtoindex(const GReal XG[GR_DIM],
 }
 
 // TOOD(CEP) these can be merged and moved back into the fn body now
-
-KOKKOS_INLINE_FUNCTION void get_prim_restart_kharma(const GRCoordinates& G,
+template<typename GeomT>
+KOKKOS_INLINE_FUNCTION void get_prim_restart_kharma(const GeomT& G,
     const VariablePack<Real>& P, const VarMap& m_p, const Real fx1min, const Real fx1max,
     const bool should_fill, const bool is_spherical, const Real gam, const Real rs,
     const Real mdot, const Real ur_frac, const Real uphi, const Real rin_bondi,

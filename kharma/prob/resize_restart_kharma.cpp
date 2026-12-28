@@ -36,6 +36,7 @@
 
 #include "boundaries.hpp"
 #include "hdf5_utils.h"
+#include "geometry/pack_geom.hpp"
 #include "types.hpp"
 
 #include <outputs/restart_hdf5.hpp>
@@ -160,7 +161,8 @@ void ReadKharmaRestartHeader(std::string fname, ParameterInput* pin)
     // File closed here when restartReader falls out of scope
 }
 
-TaskStatus ReadKharmaRestart(std::shared_ptr<MeshBlockData<Real>> rc, ParameterInput* pin)
+template<typename Geom>
+TaskStatus ReadKharmaRestartGeom(std::shared_ptr<MeshBlockData<Real>> rc, ParameterInput* pin)
 {
     auto pmb = rc->GetBlockPointer();
 
@@ -207,7 +209,8 @@ TaskStatus ReadKharmaRestart(std::shared_ptr<MeshBlockData<Real>> rc, ParameterI
     GridVector B_Save;
     if (include_B) B_Save = rc->Get("B_Save").data;
 
-    auto& G = pmb->coords;
+    auto& Gpos = pmb->coords;
+    const auto gpack = KGeometry::GetGeomPack<Geom>(rc.get());
 
     // read from a restart file and save it to static GridScalar
 
@@ -628,6 +631,7 @@ TaskStatus ReadKharmaRestart(std::shared_ptr<MeshBlockData<Real>> rc, ParameterI
     pmb->par_for("copy_restart_state_kharma", ks, ke, js, je, is, ie,
                  KOKKOS_LAMBDA(const int& k, const int& j, const int& i)
         {
+            const auto G = KGeometry::MakePackGeom<Geom>(gpack, 0);
             get_prim_restart_kharma(G, P, m_p, fx1min_ghost, fx1max_ghost, should_fill,
                 is_spherical, gam, rs, mdot, ur_frac, uphi, rin_bondi, length, f_length,
                 x1_f_device, x2_f_device, x3_f_device, rho_f_device, u_f_device,
@@ -645,7 +649,7 @@ TaskStatus ReadKharmaRestart(std::shared_ptr<MeshBlockData<Real>> rc, ParameterI
                 je + (dir_of(loc) == 2), is, ie + (dir_of(loc) == 1),
                          KOKKOS_LAMBDA(const int& k, const int& j, const int& i)
                 {
-                    get_B_restart_kharma(G, fx1min_ghost, fx1max_ghost, should_fill, loc,
+                    get_B_restart_kharma(Gpos, fx1min_ghost, fx1max_ghost, should_fill, loc,
                         length, f_length, lengthB, f_lengthB, x1_f_device, x2_f_device,
                         x3_f_device, x1B_f_device, x2B_f_device, x3B_f_device, B_f_device,
                         x1_fill_device, x2_fill_device, x3_fill_device, x1B_fill_device,
@@ -656,4 +660,11 @@ TaskStatus ReadKharmaRestart(std::shared_ptr<MeshBlockData<Real>> rc, ParameterI
     }
 
     return TaskStatus::complete;
+}
+
+TaskStatus ReadKharmaRestart(std::shared_ptr<MeshBlockData<Real>> rc, ParameterInput* pin)
+{
+    return KGeometry::Dispatch(rc->GetBlockPointer()->packages, [&](auto geom) {
+        return ReadKharmaRestartGeom<decltype(geom)>(rc, pin);
+    });
 }
