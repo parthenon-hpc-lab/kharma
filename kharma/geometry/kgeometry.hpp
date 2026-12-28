@@ -197,23 +197,4 @@ struct FieldOut {
  */
 void SetGeometryBlock(MeshBlock* pmb, ParameterInput* pin);
 
-/**
- * Compare one block's fields against its GRCoordinates caches.  Throws on mismatch.
- */
-void VerifyBlock(MeshBlockData<Real>* rc);
-
-/**
- * Read one block's geometry through the Geom types chosen by Dispatch, at every
- * location, every k and the polar half-cells, and compare against its GRCoordinates
- * caches.  Throws on mismatch.
- */
-void VerifyTypes(MeshBlockData<Real>* rc);
-
-/**
- * Read one block's geometry through PackGeom, the GRCoordinates-style adapter, and
- * compare every accessor against GRCoordinates' own: metric (scalar and full-matrix),
- * lower/raise, connections, positions and mesh.  Throws on mismatch.
- */
-void VerifyAdapter(MeshBlockData<Real>* rc);
-
 } //namespace KGeometry

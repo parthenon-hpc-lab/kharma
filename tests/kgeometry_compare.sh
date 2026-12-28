@@ -22,8 +22,8 @@
 # difference smaller than ~1e-7 relative.  History files (the reductions) are written
 # with %.17e and compared byte for byte.
 #
-# Cases: the kgeometry_verify.sh problems that run to completion, plus an EMHD and a
-# radiation problem, so the EMHD and radiation branches of the flux path are covered.
+# Cases: the core GR problems, plus one case per physics branch or option the
+# geometry migration touched (EMHD, radiation, floors, excision, B solvers, SMR, ...).
 #
 # Written for /bin/bash 3.2 (macOS): no associative arrays, no `timeout`.
 
