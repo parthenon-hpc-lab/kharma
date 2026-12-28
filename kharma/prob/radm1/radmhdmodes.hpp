@@ -50,6 +50,7 @@ TaskStatus InitializeRadMHDModes(
 #else
 
 #include "radM1_solvers.hpp"
+#include "geometry/pack_geom.hpp"
 
 /**
  * Initialization for different analytic wave modes in magnetized plasma.
@@ -67,7 +68,8 @@ TaskStatus InitializeRadMHDModes(
  * Generally this is what we want for tests (run by 1 cycle and compare).
  * Modify function or reset tlim after to override.
  */
-TaskStatus InitializeRadMHDModes(
+ template<typename Geom>
+TaskStatus InitializeRadMHDModesGeom(
     std::shared_ptr<MeshBlockData<Real>>& rc, ParameterInput* pin)
 {
     auto pmb = rc->GetBlockPointer();
@@ -82,7 +84,7 @@ TaskStatus InitializeRadMHDModes(
 
     const Real gam = pmb->packages.Get("eos")->Param<Real>("gm1") + 1.0;
 
-    const auto& G = pmb->coords;
+    const auto gpack = KGeometry::GetGeomPack<Geom>(rc.get());
 
     const int nmode = pin->GetOrAddInteger("mhdmodes", "nmode", 1);
     const bool one_period = pin->GetOrAddBoolean("mhdmodes", "one_period", nmode != 0);
@@ -268,6 +270,7 @@ TaskStatus InitializeRadMHDModes(
     pmb->par_for("radmhdmodes_init", kb.s, kb.e, jb.s, jb.e, ib.s, ib.e,
                 KOKKOS_LAMBDA(const int& k, const int& j, const int& i)
         {
+            const auto G = KGeometry::MakePackGeom<Geom>(gpack, 0);
             Real X[GR_DIM];
             G.coord_embed(k, j, i, Loci::center, X);
             Real phase = k1 * X[1] + k2 * X[2] + k3 * X[3];
@@ -322,5 +325,13 @@ TaskStatus InitializeRadMHDModes(
     }
 
     return TaskStatus::complete;
+}
+
+TaskStatus InitializeRadMHDModes(
+    std::shared_ptr<MeshBlockData<Real>>& rc, ParameterInput* pin)
+{
+    return KGeometry::Dispatch(rc->GetBlockPointer()->packages, [&](auto geom) {
+        return InitializeRadMHDModesGeom<decltype(geom)>(rc, pin);
+    });
 }
 #endif // DISABLE_RADM1

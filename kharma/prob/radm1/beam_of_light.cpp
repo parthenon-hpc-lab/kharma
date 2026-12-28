@@ -3,6 +3,7 @@
 
 #include "boundaries.hpp"
 #include "radM1.hpp"
+#include "geometry/pack_geom.hpp"
 
 #include <cmath>
 
@@ -85,7 +86,8 @@ TaskStatus InitializeBeamOfLight(
     return TaskStatus::complete;
 }
 
-TaskStatus SetBeamOfLightImpl(
+template<typename Geom>
+TaskStatus SetBeamOfLightImplGeom(
     std::shared_ptr<MeshBlockData<Real>>& rc, IndexDomain domain, bool coarse)
 {
     auto pmb = rc->GetBlockPointer();
@@ -116,7 +118,7 @@ TaskStatus SetBeamOfLightImpl(
     const Real Erf_beam = E_beam / ((4.0 / 3.0) * gamma_beam * gamma_beam - (1.0 / 3.0));
     const bool inject_beam = (domain == IndexDomain::inner_x2);
 
-    const GRCoordinates& G = pmb->coords;
+    const auto gpack = KGeometry::GetGeomPack<Geom>(rc.get());
 
     auto bounds = coarse ? pmb->c_cellbounds : pmb->cellbounds;
     const IndexRange ib = bounds.GetBoundsI(domain);
@@ -127,6 +129,7 @@ TaskStatus SetBeamOfLightImpl(
     pmb->par_for("beam_of_light_boundary", kb.s, kb.e, jb.s, jb.e, ib.s, ib.e,
         KOKKOS_LAMBDA(const int& k, const int& j, const int& i)
         {
+            const auto G = KGeometry::MakePackGeom<Geom>(gpack, 0);
             rho(k, j, i) = rho_ambient;
             u(k, j, i) = rho_ambient * T_ambient / (gam - 1.0);
             uvec(0, k, j, i) = 0.;
@@ -177,4 +180,12 @@ TaskStatus SetBeamOfLightImpl(
         });
 
     return TaskStatus::complete;
+}
+
+TaskStatus SetBeamOfLightImpl(
+    std::shared_ptr<MeshBlockData<Real>>& rc, IndexDomain domain, bool coarse)
+{
+    return KGeometry::Dispatch(rc->GetBlockPointer()->packages, [&](auto geom) {
+        return SetBeamOfLightImplGeom<decltype(geom)>(rc, domain, coarse);
+    });
 }

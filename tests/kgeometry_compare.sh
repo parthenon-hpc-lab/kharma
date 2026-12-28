@@ -124,6 +124,8 @@ parthenon/mesh/multigrid=true b_cleanup/no_clean_below=0 \
 b_cleanup/use_normalized_divb=true"
   "chakrabarti2d|tori_2d/chakrabarti2d.par|$COMMON_GR"
   "sane2d_blob|tori_2d/sane2d.par|$COMMON_GR blob/add_blob=true blob/th=1.5707963 blob/phi=3.14159265"
+  "radmhdmodes|radM1/radmhdmodes/radmhdmodes.par|parthenon/meshblock/nx1=16 \
+parthenon/time/nlim=10 $DOUBLE"
 )
 
 SUMMARY=""

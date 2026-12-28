@@ -3,6 +3,7 @@
 
 #include "boundaries.hpp"
 #include "utils/constants.hpp"
+#include "geometry/pack_geom.hpp"
 
 using pc = parthenon::constants::PhysicalConstants<parthenon::constants::CGS>;
 
@@ -85,7 +86,8 @@ TaskStatus InitializeRadiativeBondi(
     return TaskStatus::complete;
 }
 
-TaskStatus SetBondiRadImpl(
+template<typename Geom>
+TaskStatus SetBondiRadImplGeom(
     std::shared_ptr<MeshBlockData<Real>>& rc, IndexDomain domain, bool coarse)
 {
     auto pmb = rc->GetBlockPointer();
@@ -123,7 +125,7 @@ TaskStatus SetBondiRadImpl(
     const Real ur_out = -m::sqrt(2. / r_out);
     const Real rho0_out = -mdot / (4. * M_PI * r_out * r_out * ur_out);
 
-    const GRCoordinates& G = pmb->coords;
+    const auto gpack = KGeometry::GetGeomPack<Geom>(rc.get());
 
     auto bounds = coarse ? pmb->c_cellbounds : pmb->cellbounds;
     const IndexRange ib = bounds.GetBoundsI(domain);
@@ -133,6 +135,7 @@ TaskStatus SetBondiRadImpl(
     pmb->par_for("bondi_rad_boundary", kb.s, kb.e, jb.s, jb.e, ib.s, ib.e,
                  KOKKOS_LAMBDA(const int& k, const int& j, const int& i)
         {
+            const auto G = KGeometry::MakePackGeom<Geom>(gpack, 0);
             GReal Xnative[GR_DIM], Xembed[GR_DIM];
             G.coord(k, j, i, Loci::center, Xnative);
             G.coord_embed(k, j, i, Loci::center, Xembed);
@@ -202,4 +205,12 @@ TaskStatus SetBondiRadImpl(
         });
 
     return TaskStatus::complete;
+}
+
+TaskStatus SetBondiRadImpl(
+    std::shared_ptr<MeshBlockData<Real>>& rc, IndexDomain domain, bool coarse)
+{
+    return KGeometry::Dispatch(rc->GetBlockPointer()->packages, [&](auto geom) {
+        return SetBondiRadImplGeom<decltype(geom)>(rc, domain, coarse);
+    });
 }
