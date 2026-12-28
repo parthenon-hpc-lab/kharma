@@ -126,6 +126,10 @@ b_cleanup/use_normalized_divb=true"
   "sane2d_blob|tori_2d/sane2d.par|$COMMON_GR blob/add_blob=true blob/th=1.5707963 blob/phi=3.14159265"
   "radmhdmodes|radM1/radmhdmodes/radmhdmodes.par|parthenon/meshblock/nx1=16 \
 parthenon/time/nlim=10 $DOUBLE"
+  "sane2d_smr|smr/sane2d_refined.par|coordinates/connection_average_points=3 \
+coordinates/correct_connections=true parthenon/mesh/nx1=128 parthenon/mesh/nx2=128 \
+parthenon/meshblock/nx1=32 parthenon/meshblock/nx2=32 parthenon/time/nlim=10 $DOUBLE"
+  "mhdmodes_smr|smr/mhdmodes_refined.par|parthenon/time/nlim=10 $DOUBLE"
 )
 
 SUMMARY=""
