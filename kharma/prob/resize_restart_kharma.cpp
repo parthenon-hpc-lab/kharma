@@ -197,7 +197,7 @@ TaskStatus ReadKharmaRestart(std::shared_ptr<MeshBlockData<Real>> rc, ParameterI
     hsize_t f_nBlocks = (int)(f_n1tot * n2tot * n3tot) / (f_n1mb * n2mb * n3mb);
     const bool should_fill = !(fname_fill == "none");
     const Real dx1 = (fx1max - fx1min) / n1tot;
-    int fnghost = pin->GetReal("parthenon/mesh", "restart_nghost");
+    int fnghost = pin->GetInteger("parthenon/mesh", "restart_nghost");
     const Real fx1min_ghost = fx1min - fnghost * dx1;
     const Real fx1max_ghost = fx1max + fnghost * dx1;
     const bool include_B = (b_field_type != "none");

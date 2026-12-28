@@ -120,7 +120,7 @@ TaskStatus SeedBFieldTypeGeom(MeshBlockData<Real>* rc, ParameterInput* pin,
         fname_fill = pin->GetOrAddString("resize_restart", "fname_fill", "none");
         fx1min = pin->GetReal("parthenon/mesh", "restart_x1min");
         fx1max = pin->GetReal("parthenon/mesh", "restart_x1max");
-        fnghost = pin->GetReal("parthenon/mesh", "restart_nghost");
+        fnghost = pin->GetInteger("parthenon/mesh", "restart_nghost");
         n1tot = pin->GetInteger("parthenon/mesh", "restart_nx1");
         dx1 = (fx1max - fx1min) / n1tot;
         fx1min_ghost = fx1min - fnghost * dx1;
