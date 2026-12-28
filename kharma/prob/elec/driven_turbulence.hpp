@@ -35,6 +35,7 @@
 
 #include "decs.hpp"
 #include "gaussian.hpp"
+#include "geometry/pack_geom.hpp"
 #include "types.hpp"
 
 #include <parthenon/parthenon.hpp>
@@ -96,7 +97,8 @@ TaskStatus InitializeDrivenTurbulence(
  * It is only called after the last sub-step, so this splits nicely with the fluid
  * evolution operator.
  */
-void ApplyDrivingTurbulence(MeshBlockData<Real>* rc)
+template<typename Geom>
+void ApplyDrivingTurbulenceGeom(MeshBlockData<Real>* rc)
 {
     auto pmb = rc->GetBlockPointer();
     const IndexRange myib = pmb->cellbounds.GetBoundsI(IndexDomain::interior);
@@ -104,7 +106,8 @@ void ApplyDrivingTurbulence(MeshBlockData<Real>* rc)
     const IndexRange mykb = pmb->cellbounds.GetBoundsK(IndexDomain::interior);
 
     // Gaussian random field:
-    const auto& G = pmb->coords;
+    const auto& Gpos = pmb->coords;
+    const auto gpack = KGeometry::GetGeomPack<Geom>(rc);
     GridScalar rho = rc->Get("prims.rho").data;
     GridVector uvec = rc->Get("prims.uvec").data;
     GridVector B_P = rc->Get("prims.B").data;
@@ -139,7 +142,7 @@ void ApplyDrivingTurbulence(MeshBlockData<Real>* rc)
             myib.s, myib.e,
             KOKKOS_LAMBDA(const int& k, const int& j, const int& i, double& local_result)
             {
-                Real cell_mass = (rho(k, j, i) * G.Dxc<3>(k) * G.Dxc<2>(j) * G.Dxc<1>(i));
+                Real cell_mass = (rho(k, j, i) * Gpos.Dxc<3>(k) * Gpos.Dxc<2>(j) * Gpos.Dxc<1>(i));
                 local_result += cell_mass * dv0[(i - 4) * Nx1 + (j - 4)];
             },
             mean_velocity_num0_reducer);
@@ -148,7 +151,7 @@ void ApplyDrivingTurbulence(MeshBlockData<Real>* rc)
             myib.s, myib.e,
             KOKKOS_LAMBDA(const int& k, const int& j, const int& i, double& local_result)
             {
-                Real cell_mass = (rho(k, j, i) * G.Dxc<3>(k) * G.Dxc<2>(j) * G.Dxc<1>(i));
+                Real cell_mass = (rho(k, j, i) * Gpos.Dxc<3>(k) * Gpos.Dxc<2>(j) * Gpos.Dxc<1>(i));
                 local_result += cell_mass * dv1[(i - 4) * Nx1 + (j - 4)];
             },
             mean_velocity_num1_reducer);
@@ -157,7 +160,7 @@ void ApplyDrivingTurbulence(MeshBlockData<Real>* rc)
             myib.s, myib.e,
             KOKKOS_LAMBDA(const int& k, const int& j, const int& i, double& local_result)
             {
-                local_result += (rho(k, j, i) * G.Dxc<3>(k) * G.Dxc<2>(j) * G.Dxc<1>(i));
+                local_result += (rho(k, j, i) * Gpos.Dxc<3>(k) * Gpos.Dxc<2>(j) * Gpos.Dxc<1>(i));
             },
             tot_mass_reducer);
         Real mean_velocity0 = mean_velocity_num0 / tot_mass;
@@ -181,7 +184,7 @@ void ApplyDrivingTurbulence(MeshBlockData<Real>* rc)
             myib.s, myib.e,
             KOKKOS_LAMBDA(const int& k, const int& j, const int& i, double& local_result)
             {
-                Real cell_mass = (rho(k, j, i) * G.Dxc<3>(k) * G.Dxc<2>(j) * G.Dxc<1>(i));
+                Real cell_mass = (rho(k, j, i) * Gpos.Dxc<3>(k) * Gpos.Dxc<2>(j) * Gpos.Dxc<1>(i));
                 local_result +=
                     cell_mass * (dv0[(i - 4) * Nx1 + (j - 4)] * uvec(0, k, j, i) +
                                     dv1[(i - 4) * Nx1 + (j - 4)] * uvec(1, k, j, i));
@@ -192,7 +195,7 @@ void ApplyDrivingTurbulence(MeshBlockData<Real>* rc)
             myib.s, myib.e,
             KOKKOS_LAMBDA(const int& k, const int& j, const int& i, double& local_result)
             {
-                Real cell_mass = (rho(k, j, i) * G.Dxc<3>(k) * G.Dxc<2>(j) * G.Dxc<1>(i));
+                Real cell_mass = (rho(k, j, i) * Gpos.Dxc<3>(k) * Gpos.Dxc<2>(j) * Gpos.Dxc<1>(i));
                 local_result += cell_mass * (pow(dv0[(i - 4) * Nx1 + (j - 4)], 2) +
                                                 pow(dv1[(i - 4) * Nx1 + (j - 4)], 2));
             },
@@ -202,7 +205,7 @@ void ApplyDrivingTurbulence(MeshBlockData<Real>* rc)
             myib.e,
             KOKKOS_LAMBDA(const int& k, const int& j, const int& i, double& local_result)
             {
-                Real cell_mass = (rho(k, j, i) * G.Dxc<3>(k) * G.Dxc<2>(j) * G.Dxc<1>(i));
+                Real cell_mass = (rho(k, j, i) * Gpos.Dxc<3>(k) * Gpos.Dxc<2>(j) * Gpos.Dxc<1>(i));
                 local_result += 0.5 * cell_mass *
                                 (pow(uvec(0, k, j, i), 2) + pow(uvec(1, k, j, i), 2));
             },
@@ -214,6 +217,7 @@ void ApplyDrivingTurbulence(MeshBlockData<Real>* rc)
             myib.s, myib.e,
             KOKKOS_LAMBDA(const int& k, const int& j, const int& i)
             {
+                const auto G = KGeometry::MakePackGeom<Geom>(gpack, 0);
                 grf_normalized(0, k, j, i) = (dv0[(i - 4) * Nx1 + (j - 4)] * norm_const);
                 grf_normalized(1, k, j, i) = (dv1[(i - 4) * Nx1 + (j - 4)] * norm_const);
                 uvec(0, k, j, i) += grf_normalized(0, k, j, i);
@@ -232,7 +236,7 @@ void ApplyDrivingTurbulence(MeshBlockData<Real>* rc)
             myib.e,
             KOKKOS_LAMBDA(const int& k, const int& j, const int& i, double& local_result)
             {
-                Real cell_mass = (rho(k, j, i) * G.Dxc<3>(k) * G.Dxc<2>(j) * G.Dxc<1>(i));
+                Real cell_mass = (rho(k, j, i) * Gpos.Dxc<3>(k) * Gpos.Dxc<2>(j) * Gpos.Dxc<1>(i));
                 local_result += 0.5 * cell_mass *
                                 (pow(uvec(0, k, j, i), 2) + pow(uvec(1, k, j, i), 2));
             },
@@ -244,4 +248,11 @@ void ApplyDrivingTurbulence(MeshBlockData<Real>* rc)
         free(dv0);
         free(dv1);
     }
+}
+
+void ApplyDrivingTurbulence(MeshBlockData<Real>* rc)
+{
+    KGeometry::Dispatch(rc->GetBlockPointer()->packages, [&](auto geom) {
+        ApplyDrivingTurbulenceGeom<decltype(geom)>(rc);
+    });
 }

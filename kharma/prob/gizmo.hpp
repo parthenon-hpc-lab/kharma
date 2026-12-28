@@ -91,7 +91,8 @@ KOKKOS_INLINE_FUNCTION void XtoindexGIZMO(
  * Get the GIZMO output values at a particular zone
  * Note this assumes that there are ghost zones!
  */
-KOKKOS_INLINE_FUNCTION void get_prim_gizmo_shell(const GRCoordinates& G,
+template<typename GeomT>
+KOKKOS_INLINE_FUNCTION void get_prim_gizmo_shell(const GeomT& G,
     const CoordinateEmbedding& coords, const VariablePack<Real>& P, const VarMap& m_p,
     const Real& gam, const Real rin_init, const Real rs, Real vacuum_rho,
     Real vacuum_u_over_rho, const GridScalar& rarr, const GridScalar& rhoarr,

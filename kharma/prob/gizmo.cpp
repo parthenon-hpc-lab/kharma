@@ -36,6 +36,7 @@
 
 #include "floors.hpp"
 #include "flux_functions.hpp"
+#include "geometry/pack_geom.hpp"
 
 /**
  * Initialization of domain from output of cosmological simulation code GIZMO
@@ -68,7 +69,8 @@ TaskStatus InitializeGIZMO(std::shared_ptr<MeshBlockData<Real>>& rc, ParameterIn
     return TaskStatus::complete;
 }
 
-TaskStatus SetGIZMO(
+template<typename Geom>
+TaskStatus SetGIZMOGeom(
     std::shared_ptr<MeshBlockData<Real>>& rc, IndexDomain domain, bool coarse)
 {
     auto pmb = rc->GetBlockPointer();
@@ -94,8 +96,8 @@ TaskStatus SetGIZMO(
     auto rin_init = pmb->packages.Get("GRMHD")->Param<Real>("rin_init");
 
     // Just the X1 right boundary
-    GRCoordinates G = pmb->coords;
-    CoordinateEmbedding cs = G.coords;
+    CoordinateEmbedding cs = pmb->coords.coords;
+    const auto gpack = KGeometry::GetGeomPack<Geom>(rc.get());
 
     // Set the Bondi conditions wherever we're asked
     auto bounds = coarse ? pmb->c_cellbounds : pmb->cellbounds;
@@ -147,6 +149,7 @@ TaskStatus SetGIZMO(
     pmb->par_for("gizmo_shell", kb.s, kb.e, jb.s, jb.e, ib.s, ib.e,
                  KOKKOS_LAMBDA(const int& k, const int& j, const int& i)
         {
+            const auto G = KGeometry::MakePackGeom<Geom>(gpack, 0);
             // same vacuum conditions at rin_init
             GReal Xshell[GR_DIM] = {0, rin_init, 0, 0};
             int i_sh;
@@ -164,4 +167,12 @@ TaskStatus SetGIZMO(
         });
 
     return TaskStatus::complete;
+}
+
+TaskStatus SetGIZMO(
+    std::shared_ptr<MeshBlockData<Real>>& rc, IndexDomain domain, bool coarse)
+{
+    return KGeometry::Dispatch(rc->GetBlockPointer()->packages, [&](auto geom) {
+        return SetGIZMOGeom<decltype(geom)>(rc, domain, coarse);
+    });
 }
