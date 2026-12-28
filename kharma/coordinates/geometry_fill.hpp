@@ -209,22 +209,4 @@ KOKKOS_INLINE_FUNCTION void correct_connections_point(
     }
 }
 
-// Out adapter writing into the GRCoordinates caches
-struct CacheOut {
-    GeomTensor2 gcov_, gcon_;
-    GeomScalar gdet_;
-    GeomTensor3 conn_, gdet_conn_;
-    KOKKOS_FORCEINLINE_FUNCTION bool has(const Loci, const int) const{return true;}
-    KOKKOS_FORCEINLINE_FUNCTION Real& gcov(const Loci loc, const int j, const int i,
-        const int mu, const int nu) const { return gcov_(loc, j, i, mu, nu); }
-    KOKKOS_FORCEINLINE_FUNCTION Real& gcon(const Loci loc, const int j, const int i,
-        const int mu, const int nu) const { return gcon_(loc, j, i, mu, nu); }
-    KOKKOS_FORCEINLINE_FUNCTION Real& gdet(const Loci loc, const int j, const int i) const
-    { return gdet_(loc, j, i); }
-    KOKKOS_FORCEINLINE_FUNCTION Real& conn(const int j, const int i, const int mu,
-        const int nu, const int lam) const { return conn_(j, i, mu, nu, lam); }
-    KOKKOS_FORCEINLINE_FUNCTION Real& gdet_conn(const int j, const int i, const int mu,
-        const int nu, const int lam) const { return gdet_conn_(j, i, mu, nu, lam); }
-};
-
 } // namespace GeomFill

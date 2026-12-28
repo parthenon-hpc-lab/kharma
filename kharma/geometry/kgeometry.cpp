@@ -41,7 +41,7 @@ std::shared_ptr<KHARMAPackage> KGeometry::Initialize(
     auto pkg = std::make_shared<KHARMAPackage>("KGeometry");
     Params& params = pkg->AllParams();
 
-    // Same options GRCoordinates reads, so both paths agree
+    // Connection options, from the <coordinates> block
     const int connection_average_points =
         pin->GetOrAddInteger("coordinates", "connection_average_points", 1);
     if (connection_average_points % 2 == 0 || connection_average_points < 1)
@@ -62,8 +62,8 @@ std::shared_ptr<KHARMAPackage> KGeometry::Initialize(
     params.Add("minkowski", minkowski);
 
 #if !FAST_CARTESIAN
-    // Geometry cache size per block, computed exactly as in the GRCoordinates
-    // constructor: total zones including ghosts in nontrivial directions, else 1.
+    // Geometry field size per block: total zones including ghosts in nontrivial
+    // directions, else 1.
     // There are no blocks yet, so read the block size from the input deck
     // (Parthenon uses the whole mesh as one block if <parthenon/meshblock> is absent).
     auto block_nx = [pin](const std::string& dir) {
@@ -142,8 +142,6 @@ void KGeometry::SetGeometryBlock(MeshBlock* pmb, ParameterInput* pin)
     // Metric source.  For now, the block's GRCoordinates: its coord() for positions and
     // its CoordinateEmbedding for the metric.  This is the swap point for later sources.
     const GRCoordinates G = pmb->coords;
-    PARTHENON_REQUIRE(G.n1 == n1 && G.n2 == n2,
-        "KGeometry field size does not match GRCoordinates cache size!");
 
     const FieldOut out = GetFieldOut(rc);
     // MDRange (pmb->par_for), not DEFAULT_LOOP_PATTERN, on purpose: it matches the

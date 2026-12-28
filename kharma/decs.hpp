@@ -167,7 +167,3 @@ inline int MPIBarrier()
 // Shape+3D ("Grid") arrays
 using GridScalar = parthenon::ParArrayND<parthenon::Real>;
 using GridVector = parthenon::ParArrayND<parthenon::Real>;
-// Shape+2D ("Geom") versions for symmetric geometry
-using GeomScalar = parthenon::ParArrayND<parthenon::Real>;
-using GeomTensor2 = parthenon::ParArrayND<parthenon::Real>;
-using GeomTensor3 = parthenon::ParArrayND<parthenon::Real>;
