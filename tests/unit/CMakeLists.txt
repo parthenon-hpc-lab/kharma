@@ -75,12 +75,6 @@ else()
   target_compile_definitions(kharma_unit_tests PRIVATE TRACE=0)
 endif()
 
-if(FAST_CARTESIAN)
-  target_compile_definitions(kharma_unit_tests PRIVATE FAST_CARTESIAN=1)
-else()
-  target_compile_definitions(kharma_unit_tests PRIVATE FAST_CARTESIAN=0)
-endif()
-
 if(KHARMA_DISABLE_IMPLICIT)
   target_compile_definitions(kharma_unit_tests PRIVATE DISABLE_IMPLICIT=1)
 else()

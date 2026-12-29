@@ -42,18 +42,6 @@
 // types, which are not available when importing this file's header
 #include "types.hpp"
 
-#if FAST_CARTESIAN
-/**
- * Fast Cartesian GRCoordinates objects just use the underlying UniformCartesian object
- * for everything
- */
-GRCoordinates::GRCoordinates(const RegionSize& rs, ParameterInput* pin)
-    : UniformCartesian(rs, pin)
-{}
-GRCoordinates::GRCoordinates(const GRCoordinates& src, int coarsen)
-    : UniformCartesian(src, coarsen)
-{}
-#else
 /**
  * Construct a GRCoordinates object with a transformation according to preferences set in
  * the package.  Positions only: the metric is filled into the KGeometry package's fields.
@@ -67,4 +55,3 @@ GRCoordinates::GRCoordinates(const GRCoordinates& src, int coarsen)
     : UniformCartesian(src, coarsen)
     , coords(src.coords)
 {}
-#endif // FAST_CARTESIAN

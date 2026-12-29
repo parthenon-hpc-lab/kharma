@@ -49,9 +49,6 @@
 // This import should always be okay, too
 #include "Kokkos_Core.hpp"
 
-// Option to ignore coordinates entirely,
-// and only use flat-space SR in Cartesian coordinates
-#define FAST_CARTESIAN 0
 
 /**
  * Replacement/extension coordinate class for Parthenon
@@ -174,49 +171,6 @@ KOKKOS_INLINE_FUNCTION void GRCoordinates::coord(
     }
 }
 
-// Two implementations: Fast Cartesian can skip some things
-#if FAST_CARTESIAN
-KOKKOS_INLINE_FUNCTION void GRCoordinates::coord_embed(
-    const int& k, const int& j, const int& i, const Loci& loc, GReal Xembed[GR_DIM]) const
-{
-    // Only supports null transform
-    coord(k, j, i, loc, Xembed);
-}
-
-// TODO this properly.  We just never call r/th/phi in Cart yet anyway
-KOKKOS_INLINE_FUNCTION void r(const int& k, const int& j, const int& i) const
-{
-    return 0;
-}
-KOKKOS_INLINE_FUNCTION void th(const int& k, const int& j, const int& i) const
-{
-    return 0;
-}
-KOKKOS_INLINE_FUNCTION void phi(const int& k, const int& j, const int& i) const
-{
-    return 0;
-}
-KOKKOS_INLINE_FUNCTION void x(const int& k, const int& j, const int& i) const
-{
-    GReal Xembed[GR_DIM];
-    coord(k, j, i, loc, Xembed);
-    return Xembed[1];
-}
-KOKKOS_INLINE_FUNCTION void y(const int& k, const int& j, const int& i) const
-{
-    GReal Xembed[GR_DIM];
-    coord(k, j, i, loc, Xembed);
-    return Xembed[2];
-}
-KOKKOS_INLINE_FUNCTION void z(const int& k, const int& j, const int& i) const
-{
-    GReal Xembed[GR_DIM];
-    coord(k, j, i, loc, Xembed);
-    return Xembed[3];
-}
-
-#else
-
 KOKKOS_INLINE_FUNCTION void GRCoordinates::coord_embed(
     const int& k, const int& j, const int& i, const Loci& loc, GReal Xembed[GR_DIM]) const
 {
@@ -269,5 +223,3 @@ KOKKOS_INLINE_FUNCTION GReal GRCoordinates::z(
     coord(k, j, i, loc, Xnative);
     return coords.z_of(Xnative);
 }
-
-#endif

@@ -55,13 +55,11 @@ std::shared_ptr<KHARMAPackage> KGeometry::Initialize(
     params.Add("excise_polar_flux", excise_polar_flux);
 
     // Flat Cartesian Minkowski needs no stored geometry: the metric is the constant
-    // eta everywhere.  Kernels will read it from dependency-free virtual variables
-    // (Phase 2.3).  Decided at runtime from the same <coordinates> options
-    // GRCoordinates reads, replacing the compile-time FAST_CARTESIAN switch.
+    // eta everywhere, which kernels read from dependency-free virtual variables
+    // (MinkowskiGeom).  Decided at runtime from the <coordinates> options.
     const bool minkowski = CoordinateEmbedding(pin).is_cart_minkowski();
     params.Add("minkowski", minkowski);
 
-#if !FAST_CARTESIAN
     // Geometry field size per block: total zones including ghosts in nontrivial
     // directions, else 1.
     // There are no blocks yet, so read the block size from the input deck
@@ -101,7 +99,6 @@ std::shared_ptr<KHARMAPackage> KGeometry::Initialize(
             pkg->AddField<kg::gdet_half>(Metadata(flags, std::vector<int>{n1 + 1, 1, 1, NHALF}));
         }
     }
-#endif
 
     return pkg;
 }
@@ -130,7 +127,6 @@ static KGeometry::FieldOut GetFieldOut(MeshBlockData<Real>* rc)
 
 void KGeometry::SetGeometryBlock(MeshBlock* pmb, ParameterInput* pin)
 {
-#if !FAST_CARTESIAN
     auto rc = pmb->meshblock_data.Get().get();
     const auto& params = pmb->packages.Get("KGeometry")->AllParams();
     if (params.Get<bool>("minkowski")) return;  // no geometry fields to fill
@@ -162,5 +158,4 @@ void KGeometry::SetGeometryBlock(MeshBlock* pmb, ParameterInput* pin)
                 GeomFill::correct_connections_point(G, j, i, out);
             });
     }
-#endif
 }
